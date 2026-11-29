@@ -93,20 +93,52 @@ Box lädt die Liste selbstständig im Abstand ihrer Wahl.
 
 ## 🔧 Betreiben
 
+Der Installer ist idempotent: erneuter Aufruf des Einzeilers aktualisiert nur die App im bestehenden CT (erkannt am Hostnamen `rufblocker`).
+
 ```bash
-# Update (im Container oder idempotenter Re-Run des Installers)
+# Status / Deinstallation direkt vom Host (ohne pct enter)
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh)" -- --status
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh)" -- --uninstall   # j = Daten behalten, d = alles löschen
+
+# CT-ID explizit (falls die Suche nicht greift oder mehrere CTs existieren)
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh)" -- --uninstall --id 109
+
+# Update im Container (alternativ zum Installer-Re-Run)
 pct exec <CTID> -- bash /opt/rufblocker/scripts/update.sh
 
 # Logs anschauen
 pct exec <CTID> -- journalctl -u rufblocker -f
-
-# Deinstallation
-pct exec <CTID> -- bash /opt/rufblocker/scripts/uninstall.sh
 ```
 
-**Debug bei Installationsfehlern** (volle Fehlermeldungskette + Trace):
+### Installer-Optionen (Env-Variablen)
+
+| Variable | Default | Bedeutung |
+|---|---|---|
+| `CT_ID` | nächste freie | CT-ID |
+| `CT_PASSWORD` | zufällig (16 Zeichen, wird am Ende angezeigt) | Root-Passwort des CT |
+| `WEB_PORT` | `8181` | Web-UI-Port |
+| `CT_CPU` / `CT_RAM` / `CT_DISK` | 1 / 512 / 4 | Ressourcen des CT |
+| `PCT_STORAGE` | automatisch (Thin-Pool bevorzugt) | Ziel-Storage fürs Rootfs |
+| `PCT_BRIDGE` | `vmbr0` | Netz-Bridge |
+| `CT_TEMPLATE` | automatisch: neuestes Debian 12 → 13 → 11, **passend zur Host-Architektur** | Template als Volume-ID, z. B. `local:vztmpl/debian-12-standard_12.12-1_amd64.tar.zst` |
+
+### ⚠️ Template-Download-Fehler
+
+Wenn `pveam download` scheitert, zeigt der Installer den **echten Fehler von pveam** plus Diagnose (DNS-Check, Storage-Hinweise, Fallback auf Debian 13/11). Manuelle Wege:
+
 ```bash
-bash -x rufblocker.sh 2>&1 | tee install-debug.log
+# Template-Liste prüfen / aktualisieren
+pveam update && pveam available --section system
+
+# Template manuell vorgeben (z. B. wenn nur ein altes im Cache liegt)
+CT_TEMPLATE=local:vztmpl/debian-12-standard_12.12-1_amd64.tar.zst \
+  bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh)"
+```
+
+**Debug bei Installationsfehlern** (volle Fehlermeldungskette + Trace, korrekte Zeilennummern):
+```bash
+wget -qO /tmp/rufblocker-debug.sh https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh
+bash -x /tmp/rufblocker-debug.sh 2>&1 | tee install-debug.log
 pct exec <CTID> -- journalctl -u rufblocker -n 100 --no-pager
 ```
 
@@ -115,8 +147,10 @@ pct exec <CTID> -- journalctl -u rufblocker -n 100 --no-pager
 - Komplett lokal, keine Cloud nötig
 - LXC: Debian 12, 1 vCPU, 512 MiB RAM, 4 GiB Disk, **Thin-Pool bevorzugt**, nächste freie CT-ID
 - Reboot-sicher: systemd (`Restart=always`, `After=network-online.target`), Container `onboot=1`
-- Idempotent: erneuter Aufruch aktualisiert nur die App
+- Idempotent: erneuter Aufruf aktualisiert nur die App (oder per `--status` / `--uninstall`)
 - Fehler pro Quelle werden abgefangen und in der UI angezeigt
+- **Installer-Härtung (v1.4.0):** architekturbewusste Template-Auswahl (amd64/arm64, Gruben-Fix „arm64 auf amd64-Host“), Fallback-Kandidaten Debian 12 → 13 → 11, `verify_ct_started` nach `pct create` (Exit 0 trotz gescheitertem Spawn), Netz-Diagnose bei hängendem CT, ERR-Trap mit echter Zeilennummer, Modi `--status`/`--uninstall`/`--id`/`--help`
+- **Mock-Harness:** `tests/harness.sh` – 19 Cases / 65 Assertions ohne Proxmox-Host (`unshare -rm` + pct/pveam-Mocks), inkl. Regression für den v1.3.2-Template-Download-Fehler
 
 ## 🧱 Struktur
 
@@ -126,6 +160,7 @@ ui/         React + Vite Frontend (baut nach app/static)
 install/    Proxmox-LXC-Installer
 deploy/     systemd-Unit + Beispiel-Konfiguration
 scripts/    update.sh / uninstall.sh
+tests/      Mock-Harness (harness.sh + mocks/)
 ```
 
 ## 📜 Lizenz

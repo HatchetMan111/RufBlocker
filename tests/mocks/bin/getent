@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Mock getent fuer den RufBlocker-Harness (kein echtes DNS in der Sandbox).
+S="${MOCK_STATE:?MOCK_STATE fehlt}"
+if [[ -f "$S/lever_getent_fails" ]]; then exit 2; fi
+echo "1.2.3.4 download.proxmox.com"

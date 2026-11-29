@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Mock pveam fuer den RufBlocker-Harness.
+#  - list      -> Fixture fx_pveam_local_list (falls vorhanden)
+#  - available -> Fixture fx_pveam_available
+#  - update    -> Lever lever_pveam_update_fails
+#  - download  -> akzeptiert NUR den nackten Template-Namen (v1.3.2-Regression);
+#                 Levers lever_pveam_download_fails / lever_pveam_download_fail_12
+set -u
+S="${MOCK_STATE:?MOCK_STATE fehlt}"
+sub="${1:-}"
+shift || true
+case "$sub" in
+  list)
+    if [[ "${1:-}" != "local" ]]; then
+      echo "mock-pveam: list braucht Storage 'local'" >&2
+      exit 2
+    fi
+    if [[ -f "$S/fx_pveam_local_list" ]]; then cat "$S/fx_pveam_local_list"; fi
+    ;;
+  update)
+    if [[ -f "$S/lever_pveam_update_fails" ]]; then
+      echo "mock: pveam update failed" >&2
+      exit 1
+    fi
+    ;;
+  available)
+    if [[ -f "$S/fx_pveam_available" ]]; then cat "$S/fx_pveam_available"; fi
+    ;;
+  download)
+    # $1 = Storage, $2 = Template-Name (nur $2 hat die Lever-Varianten)
+    t="${2:-}"
+    echo "pveam download $*" >> "$S/calls.log"
+    if [[ "$t" == vztmpl/* ]]; then
+      echo "no such template: $t (Prefix nicht erlaubt)" >&2
+      exit 1
+    fi
+    if [[ -f "$S/lever_pveam_download_fails" ]]; then
+      echo "mock: download error (netz)" >&2
+      exit 1
+    fi
+    if [[ -f "$S/lever_pveam_download_fail_12" && "$t" == debian-12-* ]]; then
+      echo "mock: 12er download error (netz)" >&2
+      exit 1
+    fi
+    ;;
+  *)
+    echo "mock-pveam: unbekannter Befehl: $sub" >&2
+    exit 64
+    ;;
+esac

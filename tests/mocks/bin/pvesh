@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Mock pvesh fuer den RufBlocker-Harness.
+set -u
+S="${MOCK_STATE:?MOCK_STATE fehlt}"
+sub="${1:-}"
+shift || true
+case "$sub" in
+  get)
+    case "${1:-}" in
+      /cluster/nextid)
+        cat "$S/fx_ct_id" 2>/dev/null || echo 109
+        ;;
+      /storage)
+        if [[ -f "$S/lever_pvesh_fails" ]]; then
+          echo "mock: pvesh failed" >&2
+          exit 1
+        fi
+        cat "$S/fx_storage.json" 2>/dev/null || echo "[]"
+        ;;
+      *)
+        echo "mock-pvesh: unbekannter Pfad: $1" >&2
+        exit 64
+        ;;
+    esac
+    ;;
+  *)
+    echo "mock-pvesh: unbekannter Befehl: $sub" >&2
+    exit 64
+    ;;
+esac

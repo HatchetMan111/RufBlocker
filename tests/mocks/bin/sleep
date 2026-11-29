@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Mock sleep: no-op, damit die Harness-Warteschleifen sofort durchlaufen.
+exit 0

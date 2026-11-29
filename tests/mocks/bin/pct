@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Mock pct fuer den RufBlocker-Harness. State/Lever-Dateien in $MOCK_STATE.
+set -u
+S="${MOCK_STATE:?MOCK_STATE fehlt}"
+cmd="${1:-}"
+shift || true
+case "$cmd" in
+  status)
+    echo "pct status $*" >> "$S/calls.log"
+    id="${1:-}"
+    if [[ ! -f "$S/ct_exists" ]]; then
+      echo "no such CT ${id}" >&2
+      exit 1
+    fi
+    if [[ -f "$S/lever_fail_spawn" ]]; then echo "status: stopped"; else echo "status: running"; fi
+    ;;
+  list)
+    echo "VMID Status Lock Name"
+    if [[ -f "$S/ct_exists" ]]; then
+      echo "$(cat "$S/fx_ct_id" 2>/dev/null || echo 109) running  rufblocker"
+    fi
+    ;;
+  config)
+    echo "hostname: rufblocker"
+    ;;
+  create)
+    if [[ -f "$S/lever_pct_create_fails" ]]; then
+      echo "mock: pct create failed" >&2
+      exit 1
+    fi
+    echo "pct create $*" >> "$S/calls.log"
+    touch "$S/ct_exists"
+    ;;
+  start)
+    touch "$S/ct_exists"
+    ;;
+  destroy)
+    rm -f "$S/ct_exists"
+    ;;
+  exec)
+    id="${1:-}"; shift
+    [[ "${1:-}" == "--" ]] && shift
+    inner="$*"
+    echo "pct exec ${id} ${inner}" >> "$S/calls.log"
+    if [[ -f "$S/lever_fail_spawn" ]]; then exit 255; fi
+    if [[ "$inner" == *"update.sh"* ]]; then
+      if [[ -f "$S/lever_update_fails" ]]; then echo "mock: update failed" >&2; exit 1; fi
+      exit 0
+    fi
+    if [[ "$inner" == *"ip route get"* ]]; then
+      if [[ -f "$S/lever_net_down" ]]; then exit 1; fi
+      exit 0
+    fi
+    if [[ "$inner" == *"hostname -I"* ]]; then echo "10.120.1.99 "; exit 0; fi
+    if [[ "$inner" == *"systemctl is-active"* ]]; then echo "active"; exit 0; fi
+    if [[ "$inner" == *"/api/status"* ]]; then
+      if [[ -f "$S/lever_http_down" ]]; then exit 7; fi
+      echo '{"status":"ok","entries":123,"boxes_configured":0}'
+      exit 0
+    fi
+    if [[ "$inner" == *"/api/refresh"* || "$inner" == *"-X POST"* ]]; then exit 0; fi
+    if [[ "$inner" == *"journalctl"* ]]; then echo "mock: journal logs"; exit 0; fi
+    if [[ "$inner" == *"test -f"* ]]; then exit 0; fi
+    exit 0
+    ;;
+  push)
+    echo "pct push $*" >> "$S/calls.log"
+    ;;
+  *)
+    echo "mock-pct: unbekannter Befehl: $cmd" >&2
+    exit 64
+    ;;
+esac
