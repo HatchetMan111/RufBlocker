@@ -22,10 +22,19 @@ DATA_DIR = Path("/var/lib/rufblocker")
 BLOCKLIST_FILE = DATA_DIR / "blocklist.txt"
 META_FILE = DATA_DIR / "meta.json"
 
-# Standard-Quellen: leer, bewusst konfigurierbar über /etc/rufblocker/sources.txt
-# (eine Text-Liste pro Zeile: eine Nummer pro Zeile, '#' = Kommentar).
-# Die Web-UI zeigt einen Hinweis, solange keine Quelle konfiguriert ist.
-DEFAULT_SOURCES: list[str] = []
+# Bekannte, öffentlich abrufbare Quellen - jede URL live verifiziert (2026-11-29).
+# Diese Defaults gelten, solange /etc/rufblocker/sources.txt fehlt oder leer ist.
+# Zusätzlich empfohlen: PhoneBlock (https://phoneblock.net, Gratis-Konto) - die
+# gepflegte deutsche Community-Liste; die FRITZ!Box abonniert sie direkt.
+DEFAULT_SOURCES: list[str] = [
+    # CallShield: wöchentlich aktualisiert (US FCC/FTC-Beschwerden + Community,
+    # MIT), ~51.500 Nummern, international (US-lastig, auch +49-Einträge)
+    "https://raw.githubusercontent.com/SysAdminDoc/CallShield/master/data/spam_numbers.txt",
+    # Deutsche Basis-Listen (FRITZ!Box-Telefonbuch-XML, statisch - nicht mehr
+    # gepflegt, aber als Grundabdeckung brauchbar):
+    "https://raw.githubusercontent.com/dontobi/SpamCalllist/main/export/fritzbox_export.xml",
+    "https://raw.githubusercontent.com/hvoigt/telefon-spam/master/FRITZ.Box_Telefonbuch_Rufsperren.xml",
+]
 
 # Nummern-Pattern: Ziffern, +, -, Leerzeichen, Klammern
 NUM_RE = re.compile(r"^\+?[0-9][0-9\-\s\(\)/]{3,}$")
@@ -35,6 +44,8 @@ DIGITS_RE = re.compile(r"[^0-9+]")
 def normalize_number(raw: str) -> str | None:
     """Normalisiert eine Nummer nach E.164-aehnlichem Format."""
     raw = raw.strip()
+    if raw.lower().startswith("tel:"):
+        raw = raw[4:].strip()
     if not raw or raw.startswith("#"):
         return None
     if not NUM_RE.match(raw):
@@ -49,12 +60,85 @@ def normalize_number(raw: str) -> str | None:
     return num
 
 
-def _fetch_lines(url: str) -> Iterable[str]:
+def _fetch_content(url: str) -> str:
     log.info("Lade Quelle: %s", url)
     req = Request(url, headers={"User-Agent": "RufBlocker/1.0"})
     with urlopen(req, timeout=30) as resp:
-        for line in resp.read().decode("utf-8", errors="replace").splitlines():
-            yield line
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _looks_like_xml(text: str) -> bool:
+    head = text.lstrip()[:2048].lower()
+    return head.startswith("<?xml") or "<phonebooks" in head or "<contact" in head
+
+
+def _looks_like_vcard(text: str) -> bool:
+    return "begin:vcard" in text.lstrip()[:2048].lower()
+
+
+def _numbers_from_xml(text: str) -> Iterable[str]:
+    """FRITZ!Box-Telefonbuch-XML: alle <number>-Texte einsammeln
+    (funktioniert auch mit Namespaces)."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(text)
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] == "number" and el.text:
+            yield el.text.strip()
+
+
+def _numbers_from_vcard(text: str) -> Iterable[str]:
+    """vCard: alle TEL-Zeilen einsammeln (inkl. tel:-URIs)."""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.upper().startswith("TEL"):
+            continue
+        value = line.split(":", 1)[-1].strip()
+        if value.lower().startswith("tel:"):
+            value = value[4:]
+        yield value
+
+
+def _numbers_from_text(text: str) -> Iterable[str]:
+    """Textliste: eine Nummer pro Zeile; CSV-Zeilen (z.B. Name;Nummer) werden
+    feldweise getestet - der eigene /blocklist.csv-Export ist so direkt
+    reimportierbar."""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.lower().startswith("tel:"):
+            line = line[4:].strip()
+        if ";" in line or "," in line:
+            sep = ";" if ";" in line else ","
+            hits = [c.strip() for c in line.split(sep) if NUM_RE.match(c.strip())]
+            if hits:
+                yield from hits
+                continue
+        yield line
+
+
+def _parse_numbers(url: str) -> list[str]:
+    text = _fetch_content(url)
+    if _looks_like_xml(text):
+        return list(_numbers_from_xml(text))
+    if _looks_like_vcard(text):
+        return list(_numbers_from_vcard(text))
+    return list(_numbers_from_text(text))
+
+
+def _fetch_numbers(url: str) -> list[str]:
+    """Quelle laden, Format automatisch erkennen, mit 1 Wiederholung
+    (flaky DNS/Netz in Heimnetzen)."""
+    last_exc: Exception | None = None
+    for attempt in (1, 2):
+        try:
+            return _parse_numbers(url)
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            log.warning("Quelle Versuch %d fehlgeschlagen: %s (%s)", attempt, url, exc)
+            if attempt == 1:
+                time.sleep(3)
+    assert last_exc is not None
+    raise last_exc
 
 
 def load_config_sources() -> list[str]:
@@ -82,7 +166,7 @@ def sync() -> dict:
     for url in sources:
         try:
             count = 0
-            for line in _fetch_lines(url):
+            for line in _fetch_numbers(url):
                 num = normalize_number(line)
                 if num:
                     numbers[num] = numbers.get(num, 0) + 1

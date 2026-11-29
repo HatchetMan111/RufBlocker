@@ -1,0 +1,158 @@
+"""Unit-Tests für die RufBlocker-Blocklist-Engine (kein Netz nötig)."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+
+import blocklist as bl  # noqa: E402
+
+FRITZ_XML = """<?xml version="1.0" encoding="utf-8"?>
+<phonebooks><phonebook name="Rufsperren"><contact><person><realName>Spam 1</realName></person>
+<telephony><number type="home" prio="1">+4915112345678</number><number type="work">0152 9876543</number></telephony>
+</contact></phonebook></phonebooks>"""
+
+NAMESPACED_XML = """<?xml version="1.0"?>
+<ns:phonebooks xmlns:ns="urn:example"><ns:contact><ns:telephony><ns:number>+4915333456789</ns:number></ns:telephony></ns:contact></ns:phonebooks>"""
+
+VCF = (
+    "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Spam\r\n"
+    "TEL;TYPE=HOME:+4915112345678\r\nTEL:tel:+4915223456789\r\nEND:VCARD\r\n"
+)
+
+
+# ---------- Normalisierung ----------
+
+def test_normalize_de_vorwahl():
+    assert bl.normalize_number("015112345678") == "+4915112345678"
+
+
+def test_normalize_0049():
+    assert bl.normalize_number("004915112345678") == "+4915112345678"
+
+
+def test_normalize_e164_bleibt():
+    assert bl.normalize_number("+4915112345678") == "+4915112345678"
+
+
+def test_normalize_formatierung():
+    assert bl.normalize_number("+49 151 2345678") == "+491512345678"
+    assert bl.normalize_number("0151 / 234-5678") == "+491512345678"
+
+
+def test_normalize_tel_uri():
+    assert bl.normalize_number("tel:+4915112345678") == "+4915112345678"
+
+
+def test_normalize_kommentar_und_muell():
+    assert bl.normalize_number("# Kommentar") is None
+    assert bl.normalize_number("Spam-Text ohne Nummer") is None
+    assert bl.normalize_number("") is None
+    assert bl.normalize_number("12") is None  # zu kurz
+
+
+# ---------- Format-Erkennung ----------
+
+def test_looks_like_xml():
+    assert bl._looks_like_xml(FRITZ_XML)
+    assert bl._looks_like_xml(NAMESPACED_XML)
+    assert not bl._looks_like_xml("015112345678\n015211234567\n")
+
+
+def test_looks_like_vcard():
+    assert bl._looks_like_vcard(VCF)
+    assert not bl._looks_like_vcard("015112345678\n")
+
+
+# ---------- Parser ----------
+
+def test_xml_parser():
+    nums = set(bl._numbers_from_xml(FRITZ_XML))
+    assert nums == {"+4915112345678", "0152 9876543"}
+
+
+def test_xml_parser_mit_namespace():
+    assert list(bl._numbers_from_xml(NAMESPACED_XML)) == ["+4915333456789"]
+
+
+def test_vcard_parser():
+    nums = list(bl._numbers_from_vcard(VCF))
+    assert "+4915112345678" in nums
+    assert "+4915223456789" in nums  # tel:-URI doppelt geprefixt wird gestrippt
+
+
+def test_text_eine_nummer_pro_zeile():
+    assert list(bl._numbers_from_text("# head\n015112345678\n\n+4915112345678\n")) == [
+        "# head", "015112345678", "", "+4915112345678",
+    ]
+
+
+def test_text_csv_zellen():
+    # eigener CSV-Export ("Name;Nummer") ist direkt reimportierbar
+    nums = list(bl._numbers_from_text("Name;Nummer\nSpam 0151 123;0151 123456\n"))
+    assert nums == ["Name;Nummer", "0151 123456"]
+
+
+def test_text_tel_prefix():
+    assert list(bl._numbers_from_text("tel:+4915112345678")) == ["+4915112345678"]
+
+
+def test_parse_dispatch_xml(monkeypatch):
+    monkeypatch.setattr(bl, "_fetch_content", lambda url: FRITZ_XML)
+    assert len(bl._parse_numbers("https://example.com/list.xml")) == 2
+
+
+def test_parse_dispatch_vcard(monkeypatch):
+    monkeypatch.setattr(bl, "_fetch_content", lambda url: VCF)
+    assert len(bl._parse_numbers("https://example.com/list.vcf")) == 2
+
+
+def test_fetch_numbers_retry(monkeypatch):
+    calls = []
+
+    def flaky(url):
+        calls.append(url)
+        if len(calls) == 1:
+            raise IOError("flaky DNS")
+        return ["+4915112345678"]
+
+    monkeypatch.setattr(bl, "_parse_numbers", flaky)
+    monkeypatch.setattr(bl.time, "sleep", lambda s: None)
+    assert bl._fetch_numbers("https://example.com/x") == ["+4915112345678"]
+    assert len(calls) == 2
+
+
+def test_fetch_numbers_gibt_auf(monkeypatch):
+    def always_fail(url):
+        raise IOError("tot")
+
+    monkeypatch.setattr(bl, "_parse_numbers", always_fail)
+    monkeypatch.setattr(bl.time, "sleep", lambda s: None)
+    try:
+        bl._fetch_numbers("https://example.com/x")
+        raised = False
+    except IOError:
+        raised = True
+    assert raised
+
+
+# ---------- Defaults ----------
+
+def test_default_sources_format():
+    assert len(bl.DEFAULT_SOURCES) >= 1
+    for s in bl.DEFAULT_SOURCES:
+        assert s.startswith("https://raw.githubusercontent.com/")
+        assert " " not in s
+
+
+def test_config_sources_ueberschreibt_defaults(tmp_path, monkeypatch):
+    src = tmp_path / "sources.txt"
+    src.write_text("# Kommentar\nhttps://example.com/meine-liste.txt\n")
+    real_path = Path
+
+    def fake_path(p):
+        if str(p) == "/etc/rufblocker/sources.txt":
+            return real_path(str(src))
+        return real_path(p)
+
+    monkeypatch.setattr(bl, "Path", fake_path)
+    assert bl.load_config_sources() == ["https://example.com/meine-liste.txt"]

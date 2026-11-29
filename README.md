@@ -14,7 +14,7 @@ RufBlocker lädt regelmäßig Spam-Nummern-Listen von **konfigurierbaren HTTP-Qu
 
 Dazu **TR-064-Push** direkt in beliebig viele FRITZ!Boxen.
 
-> **Hinweis zur Quellenlage:** Es gibt aktuell keine öffentlich anonym abrufbare, gepflegte deutsche Spam-Anruf-Rohliste. Der etablierte Community-Dienst ist [PhoneBlock](https://github.com/haumacher/phoneblock) (CardDAV, Gratis-Konto) – den kann die FRITZ!Box direkt abonnieren. RufBlocker ist der Aggregator daneben: eigene Listen von beliebigen HTTP-Quellen sammeln, mergen, in alle Geräte verteilen.
+> **Hinweis zur Quellenlage:** RufBlocker kommt mit **vorausgefüllten Quellen** (~52.000 Nummern, Details unten). Für Deutschland bleibt [PhoneBlock](https://github.com/haumacher/phoneblock) die aktiv gepflegte Community-Liste (Gratis-Konto) – die FRITZ!Box kann sie direkt abonnieren, oder du trägst die persönliche URL in RufBlocker ein. RufBlocker ist der Aggregator daneben: beliebige HTTP-Quellen sammeln, mergen, in alle Geräte verteilen.
 
 ---
 
@@ -37,6 +37,55 @@ pct exec <CTID> -- nano /etc/rufblocker/boxes.json
 ```
 **Schritt 4 – Erster Sync:**
 In der Web-UI auf **„🔄 Jetzt synchronisieren"** klicken – fertig. Danach läuft alles automatisch (alle 6 h, konfigurierbar).
+
+---
+
+## 🎯 Bekannte Blocklisten & Automatik (produktiv einrichten)
+
+### Eingebaute Quellen (vorausgefüllt)
+
+RufBlocker funktioniert **ohne jede Konfiguration** – es kommen drei live verifizierte Quellen mit (jede URL geprüft, Stand 2026-11-29):
+
+| Quelle | Umfang | Pflege | Format |
+|---|---|---|---|
+| [CallShield](https://github.com/SysAdminDoc/CallShield) – `data/spam_numbers.txt` | ~51.500 | ✅ wöchentlich (US FCC/FTC + Community, MIT) | TXT (E.164) |
+| [SpamCalllist](https://github.com/dontobi/SpamCalllist) (archiviert) | ~370 | ⚠️ Stand 2024, MIT | FRITZ!Box-XML |
+| [telefon-spam](https://github.com/hvoigt/telefon-spam) | ~370 | ⚠️ Stand 2020 | FRITZ!Box-XML |
+
+Die Engine erkennt die Formate automatisch – **Textliste** (eine Nummer pro Zeile), **CSV** („Name;Nummer", der eigene `/blocklist.csv`-Export ist so direkt reimportierbar), **FRITZ!Box-Telefonbuch-XML** und **vCard** – und dedupliziert über alle Quellen: aktuell **~52.000 einzigartige Nummern**.
+
+**PhoneBlock** ([phoneblock.net](https://phoneblock.net), 11.000+ Nummern, täglich gepflegt) ist die beste deutsche Quelle, braucht aber ein Gratis-Konto: registrieren → persönliche Abo-URL holen → entweder **direkt in der FRITZ!Box** abonnieren (*Anrufe → Rufsperrlisten → Neue Liste → „Datei abonnieren"*) oder die URL in `/etc/rufblocker/sources.txt` ergänzen (Format wird automatisch erkannt).
+
+### Automatische Aktualisierung – kein Cron nötig
+
+Der Sync läuft **eingebaut und reboot-sicher** als Hintergrund-Loop im Container (systemd-Service):
+
+- **Erster Sync** läuft direkt nach der Installation (der Installer triggert ihn)
+- Danach alle `SYNC_INTERVAL` Sekunden – Default **6 h** (`Environment=SYNC_INTERVAL=21600`)
+- Intervall ändern, z. B. stündlich:
+  ```bash
+  pct exec <CTID> -- sed -i 's/^Environment=SYNC_INTERVAL=.*/Environment=SYNC_INTERVAL=3600/' /etc/systemd/system/rufblocker.service
+  pct exec <CTID> -- systemctl daemon-reload
+  pct exec <CTID> -- systemctl restart rufblocker
+  ```
+- Die FRITZ!Box zieht sich das gepushte Telefonbuch bzw. `/blocklist.xml` **selbst** im eigenen Abo-Intervall – die Sperre bleibt also aktuell, unabhängig vom RufBlocker-Sync
+- Schutz: schlagen **alle** Quellen fehl, wird die bestehende Liste nicht geleert (keine leere Rufsperre)
+
+Wer den Refresh extern steuern will (optional), kann einen echten Cron-Job auf dem PVE-Host setzen:
+
+```bash
+# crontab -e auf dem Proxmox-Host:
+0 * * * * pct exec <CTID> -- curl -fsS -X POST http://localhost:8181/api/refresh >/dev/null 2>&1
+```
+
+### Produktiv-Setup in 10 Minuten
+
+1. **Installer** (Einzeiler aus dem Schnellstart) → Web-UI unter `http://<LXC-IP>:8181` öffnen
+2. **Quellen prüfen**: `/etc/rufblocker/sources.txt` ist vorausgefüllt – der erste Sync läuft automatisch; Ergebnis (Zähler + Quell-Fehler) steht in der UI
+3. **TR-064-Push aktivieren** (verteilt die Liste automatisch in alle FRITZ!Boxen): in der Box einen Benutzer mit **nur** der Berechtigung „Zugriff auf Telefonbuch" anlegen → `/etc/rufblocker/boxes.json` befüllen (`ip`, `user`, `pass`) → in der UI „Jetzt synchronisieren"
+4. **FRITZ!Box-Sperre scharf schalten**: *Telefonie → Telefonie-Einrichtungen → Rufsperren* → einen Bereich über das Telefonbuch „RufBlocker" sperren
+5. **PhoneBlock zusätzlich** (empfohlen als gepflegte DE-Liste): siehe oben
+6. **Dauerhaft halten**: DHCP-Reservierung für die CT-IP im Router eintragen + einmal einen Reboot-Test machen (Container hat `onboot=1`)
 
 ---
 
