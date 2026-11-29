@@ -192,6 +192,16 @@ def sync() -> dict:
     tmp.write_text("\n".join(sorted(numbers)) + "\n")
     tmp.replace(BLOCKLIST_FILE)
 
+    if not sources:
+        hint = ("Keine Quellen konfiguriert: /etc/rufblocker/sources.txt bearbeiten "
+                "(eine Listen-URL pro Zeile), dann 'Jetzt synchronisieren' klicken.")
+    elif not numbers and not kept_old:
+        hint = (f"0 Nummern aus {len(sources)} Quellen geladen ({len(errors)} Fehler) - "
+                "häufigste Ursache: DNS/Netzwerk im CT. Fehlerdetails im 'errors'-Feld "
+                "bzw. in der Web-UI (Quell-Fehler).")
+    else:
+        hint = None
+
     meta = {
         "last_sync": time.strftime("%Y-%m-%dT%H:%M:%S%z") if numbers or errors else None,
         "duration_s": round(time.time() - started, 2),
@@ -200,7 +210,7 @@ def sync() -> dict:
         "errors": errors,
         "ok": len(errors) == 0,
         "kept_old_list": kept_old,
-        "hint": None if sources else "Keine Quellen konfiguriert: /etc/rufblocker/sources.txt bearbeiten (eine Listen-URL pro Zeile), dann 'Jetzt synchronisieren' klicken.",
+        "hint": hint,
     }
     META_FILE.write_text(json.dumps(meta, indent=2))
     log.info("Sync fertig: %d Nummern, %d Fehler", len(numbers), len(errors))
