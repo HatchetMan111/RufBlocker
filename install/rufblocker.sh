@@ -17,7 +17,7 @@
 
 # ---------- Variablen (Community-Scripts-Konvention) ---------------------------
 APP_NAME="rufblocker"
-APP_NAME_CAPITALIZED="RufBlocker"
+SCRIPT_VERSION="v1.3.2"
 REPO_URL="${REPO_URL:-https://github.com/HatchetMan111/RufBlocker.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 WEB_PORT="${WEB_PORT:-8181}"
@@ -61,6 +61,7 @@ msg_ok()      { echo -e "${YW}[ OK ]${CL} $1"; }
 msg_error()   { echo -e "${RD}[FAIL]${CL} $1"; }
 
 header_info
+echo -e "${GN} RufBlocker Installer ${SCRIPT_VERSION} ${CL}\n"
 check_root() {
   if [ "$(id -u)" -ne 0 ]; then msg_error "Bitte als Root auf dem Proxmox-Host ausführen."; exit 1; fi
 }
