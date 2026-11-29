@@ -51,7 +51,7 @@ handle_error() {
     echo -e "\n${RD}================ FEHLER (Exit $1, Zeile $2) ================${CL}"
     echo -e "${RD}Vollständige Fehlermeldung ist oben im Output zu finden.${CL}"
     echo -e "Debug-Wiederholung mit komplettem Trace:"
-    echo -e "  ${YW}bash -x ${0##*/} 2>&1 | tee install-debug.log${CL}"
+    echo -e "  ${YW}bash -x <(wget -qO- https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh) 2>&1 | tee install-debug.log${CL}"
     echo -e "Relevante Logs im Container:  journalctl -u ${APP_NAME} -n 100 --no-pager"
   fi
   exit "$1"
@@ -91,19 +91,41 @@ print(others[0] if others else 'local')
 }
 find_template() {
   if [ -n "${CT_TEMPLATE}" ]; then return; fi
-  # Spaltenformat variiert je nach PVE-Version -> token-basiert: das Feld
-  # suchen, das mit "local:vztmpl/" bzw. "vztmpl/" beginnt.
-  CT_TEMPLATE=$(pveam list local 2>/dev/null \
-    | awk '/debian-12.*-standard_/ {for(i=1;i<=NF;i++) if($i ~ /vztmpl\/debian-12/) {sub(/^local:/,"",$i); print $i; exit}}')
+  # Robust gegen alle bekannten pveam-Ausgabeformate:
+  # Token mit oder ohne "vztmpl/"-Praefix, Debian 12 bevorzugt, Fallback 13/11.
+  local candidates sel
+  candidates=$(pveam list local 2>/dev/null \
+    | awk '{for(i=1;i<=NF;i++) if($i ~ /debian-1[0-9]/ && $i ~ /-standard_/ && $i ~ /vztmpl\//) {
+             sub(/^.*vztmpl\//,"vztmpl/",$i); print $i }}' | sort -u)
+  if [ -z "${candidates}" ]; then
+    msg_info "Kein lokales Debian-Template - hole Template-Liste …"
+    if ! pveam update >/dev/null 2>&1; then
+      msg_error "WARNUNG: 'pveam update' meldete einen Fehler - Liste evtl. unvollstaendig."
+    fi
+    candidates=$(pveam available --section system 2>/dev/null \
+      | awk '{for(i=1;i<=NF;i++) if($i ~ /debian-1[0-9]/ && $i ~ /-standard_/) {
+               sub(/^.*vztmpl\//,"vztmpl/",$i); if($i !~ /^vztmpl\//) $i="vztmpl/"$i; print $i }}' | sort -u)
+    if [ -n "${candidates}" ]; then
+      sel=$(grep -E 'vztmpl/debian-12' <<<"${candidates}" | sort -V | tail -1)
+      [ -z "${sel}" ] && sel=$(grep -E 'vztmpl/debian-13' <<<"${candidates}" | sort -V | tail -1)
+      [ -z "${sel}" ] && sel=$(grep -E 'vztmpl/debian-11' <<<"${candidates}" | sort -V | tail -1)
+      [ -z "${sel}" ] && sel=$(tail -1 <<<"${candidates}")
+      msg_info "Lade Template ${sel} herunter …"
+      if ! pveam download local "${sel}" >/dev/null 2>&1; then
+        msg_error "Template-Download fehlgeschlagen. Manuell pruefen: pveam download local ${sel}"
+        exit 1
+      fi
+      CT_TEMPLATE="${sel}"
+    fi
+  else
+    CT_TEMPLATE=$(grep -E 'vztmpl/debian-12' <<<"${candidates}" | sort -V | tail -1)
+    [ -z "${CT_TEMPLATE}" ] && CT_TEMPLATE=$(tail -1 <<<"${candidates}")
+  fi
   if [ -z "${CT_TEMPLATE}" ]; then
-    msg_info "Lade Debian-12-Template herunter …"
-    pveam update >/dev/null 2>&1 || true
-    local avail
-    avail=$(pveam available --section system 2>/dev/null \
-      | awk '/debian-12.*-standard_/ {for(i=1;i<=NF;i++) if($i ~ /^vztmpl\/debian-12/) {print $i; exit}}')
-    if [ -z "${avail}" ]; then msg_error "Kein Debian-12-Template gefunden (pveam available prüfen)."; exit 1; fi
-    pveam download local "${avail}" >/dev/null
-    CT_TEMPLATE="${avail}"
+    msg_error "Kein Debian-Template gefunden. Debug-Ausgabe von 'pveam available':"
+    pveam available --section system 2>&1 | head -20 || true
+    msg_error "Falls dort ein Debian-Template steht: Neustart mit CT_TEMPLATE=vztmpl/<Name>."
+    exit 1
   fi
   msg_ok "Template: ${CT_TEMPLATE}"
 }
