@@ -17,7 +17,7 @@
 
 # ---------- Variablen (Community-Scripts-Konvention) ---------------------------
 APP_NAME="rufblocker"
-SCRIPT_VERSION="v1.3.2"
+SCRIPT_VERSION="v1.3.3"
 REPO_URL="${REPO_URL:-https://github.com/HatchetMan111/RufBlocker.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 WEB_PORT="${WEB_PORT:-8181}"
@@ -90,14 +90,28 @@ others = [s['storage'] for s in items if ok(s) and s.get('storage') != 'local']
 print(others[0] if others else 'local')
 " 2>/dev/null || echo local
 }
+find_vztmpl_storage() {
+  # Storage mit Content-Typ 'vztmpl' (Container-Template) suchen, 'local' bevorzugt.
+  # Nutzt python3 (auf jedem PVE-Host vorhanden).
+  pvesh get /storage --output json 2>/dev/null | python3 -c "
+import sys, json
+items = json.load(sys.stdin)
+def ok(s):
+    c = s.get('content', '')
+    return ('vztmpl' in c) if isinstance(c, (str, list)) else False
+cands = [s['storage'] for s in items if ok(s)]
+print('local' if 'local' in cands else (cands[0] if cands else 'local'))
+" 2>/dev/null || echo local
+}
 find_template() {
   if [ -n "${CT_TEMPLATE}" ]; then return; fi
   # Robust gegen alle bekannten pveam-Ausgabeformate:
   # Token mit oder ohne "vztmpl/"-Praefix, Debian 12 bevorzugt, Fallback 13/11.
-  local candidates sel
+  # CT_TEMPLATE wird am Ende die volle Volume-ID: <storage>:vztmpl/<datei>
+  local candidates sel tmpl_file dl_stor dl_out
+  # Bereits heruntergeladene Templates behalten ihre Storage-ID (local:vztmpl/...)
   candidates=$(pveam list local 2>/dev/null \
-    | awk '{for(i=1;i<=NF;i++) if($i ~ /debian-1[0-9]/ && $i ~ /-standard_/ && $i ~ /vztmpl\//) {
-             sub(/^.*vztmpl\//,"vztmpl/",$i); print $i }}' | sort -u)
+    | awk '{for(i=1;i<=NF;i++) if($i ~ /debian-1[0-9]/ && $i ~ /-standard_/ && $i ~ /:vztmpl\//) {print $i}}' | sort -u)
   if [ -z "${candidates}" ]; then
     msg_info "Kein lokales Debian-Template - hole Template-Liste …"
     if ! pveam update >/dev/null 2>&1; then
@@ -105,18 +119,28 @@ find_template() {
     fi
     candidates=$(pveam available --section system 2>/dev/null \
       | awk '{for(i=1;i<=NF;i++) if($i ~ /debian-1[0-9]/ && $i ~ /-standard_/) {
-               sub(/^.*vztmpl\//,"vztmpl/",$i); if($i !~ /^vztmpl\//) $i="vztmpl/"$i; print $i }}' | sort -u)
+               sub(/^.*vztmpl\//,"",$i); if($i !~ /^debian-/) next; print $i }}' | sort -u)
     if [ -n "${candidates}" ]; then
-      sel=$(grep -E 'vztmpl/debian-12' <<<"${candidates}" | sort -V | tail -1)
-      [ -z "${sel}" ] && sel=$(grep -E 'vztmpl/debian-13' <<<"${candidates}" | sort -V | tail -1)
-      [ -z "${sel}" ] && sel=$(grep -E 'vztmpl/debian-11' <<<"${candidates}" | sort -V | tail -1)
+      sel=$(grep -E '^debian-12' <<<"${candidates}" | sort -V | tail -1)
+      [ -z "${sel}" ] && sel=$(grep -E '^debian-13' <<<"${candidates}" | sort -V | tail -1)
+      [ -z "${sel}" ] && sel=$(grep -E '^debian-11' <<<"${candidates}" | sort -V | tail -1)
       [ -z "${sel}" ] && sel=$(tail -1 <<<"${candidates}")
-      msg_info "Lade Template ${sel} herunter …"
-      if ! pveam download local "${sel}" >/dev/null 2>&1; then
-        msg_error "Template-Download fehlgeschlagen. Manuell pruefen: pveam download local ${sel}"
+      dl_stor=$(find_vztmpl_storage)
+      msg_info "Lade Template ${sel} nach Storage '${dl_stor}' herunter …"
+      if dl_out=$(pveam download "${dl_stor}" "${sel}" 2>&1); then
+        CT_TEMPLATE="${dl_stor}:vztmpl/${sel}"
+      elif dl_out=$(pveam download "${dl_stor}" "vztmpl/${sel}" 2>&1); then
+        # Manche PVE-Versionen wollen das Praefix mit dabei
+        CT_TEMPLATE="${dl_stor}:vztmpl/${sel}"
+      else
+        msg_error "Template-Download fehlgeschlagen. Original-Fehler von pveam:"
+        echo "${dl_out}"
+        msg_error "Haeufige Ursachen:"
+        msg_error " 1) Storage '${dl_stor}' hat den Inhaltstyp 'Container template' (vztmpl) nicht aktiviert"
+        msg_error "    -> Datacenter -> Storage -> ${dl_stor} -> 'Inhalt' -> Haken bei 'Container template', dann neu starten."
+        msg_error " 2) Kein Platz auf ${dl_stor} (Template braucht ca. 150 MB)."
         exit 1
       fi
-      CT_TEMPLATE="${sel}"
     fi
   else
     CT_TEMPLATE=$(grep -E 'vztmpl/debian-12' <<<"${candidates}" | sort -V | tail -1)
@@ -148,7 +172,7 @@ fi
 
 # ---------- Container erstellen ------------------------------------------------
 msg_info "Erstelle LXC ${CT_ID} (${CT_CPU} vCPU, ${CT_RAM} MiB RAM, ${CT_DISK} GiB auf ${STORAGE}) …"
-pct create "${CT_ID}" "local:${CT_TEMPLATE}" \
+pct create "${CT_ID}" "${CT_TEMPLATE}" \
   --hostname "${APP_NAME}" \
   --cores "${CT_CPU}" \
   --memory "${CT_RAM}" \
