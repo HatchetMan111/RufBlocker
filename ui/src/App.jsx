@@ -145,19 +145,20 @@ export default function App() {
       </section>
 
       <section className="card">
-        <h3>📡 Speedport &amp; Provider-Router</h3>
+        <h3>📡 Speedport, UniFi &amp; Provider-Router</h3>
         <p className="dim">
-          Speedport-Router (Hybrid, Smart, Plus, Pro, Lumava) können <strong>keine</strong> Online-Listen
-          abonnieren und haben <strong>keinen</strong> offenen TR-064-Zugriff – eine Firmware-Grenze,
-          die kein Skript umgehen kann. Was am Speedport praktikabel ist:
+          Diese Router können <strong>keine</strong> Online-Listen abonnieren – bei Speedport &amp; Co. ist das eine
+          Firmware-Grenze, UniFi-Gateways haben gar keine Telefonie-Funktion. Was praktikabel ist:
         </p>
         <ul className="dim">
           <li><strong>Manuelle Rufsperren (wenige Plätze):</strong> <code>Top-Liste</code> als CSV öffnen – die
             Nummern, die mehrere Quellen melden, zuerst eintragen (die wahrscheinlichsten Spam-Anrufer).</li>
           <li><strong>Handy:</strong> vCard importieren – Spam-Nummern erscheinen im Telefonbuch.</li>
           <li><strong>Call-Blocker-App:</strong> JSON/TXT-URL von RufBlocker eintragen (Android/iOS).</li>
-          <li><strong>Am zuverlässigsten:</strong> FRITZ!Box oder IP-Telefonanlage hinter den Speedport hängen
-            – dort läuft RufBlocker automatisch (TR-064-Push oder XML-Abo).</li>
+          <li><strong>UniFi Talk:</strong> <em>Settings → Call Settings → Call Blocking</em> – ebenfalls manuell,
+            Nummern aus der Top-Liste.</li>
+          <li><strong>Am zuverlässigsten:</strong> FRITZ!Box oder IP-Telefonanlage (Asterisk/FreePBX) hinter den
+            Speedport bzw. hinter das UniFi-Gateway hängen – dort läuft RufBlocker automatisch.</li>
         </ul>
         <CopyField label="Top-Liste (CSV, manuell eintragen)" url={`${base}/blocklist.top.csv`} />
         <p className="dim" style={{ marginTop: 12 }}>

@@ -92,6 +92,9 @@ Wer den Refresh extern steuern will (optional), kann einen echten Cron-Job auf d
 
 ## 📱 Router & Geräte einbinden
 
+> **Schnellübersicht, was vollautomatisch geht:**
+> ✅ FRITZ!Box (TR-064 / XML-Abo) · ✅ Asterisk/FreePBX/3CX (AGI/Dialplan) · ⚠️ UniFi Talk, Speedport, Provider-Boxen (nur manuell) · 📱 Handys/DECT (vCard/Call-Blocker-App)
+
 ### 🟦 FRITZ!Box (AVM) – vollautomatisch
 
 **Variante A: TR-064-Push (empfohlen)**
@@ -110,7 +113,7 @@ Box lädt die Liste selbstständig im Abstand ihrer Wahl.
 
 ### ⚠️ Speedport (Telekom) & die meisten Provider-Router
 
-**Ehrliche Information:** Speedport-Router (Hybrid, Smart, Plus, Pro, Lumava …) und die meisten anderen Provider-Boxen (z. B. Vodafone TG/AR, MagentaZuhause-Geräte) unterstützen **weder Online-Blocklisten noch Telefonbuch-Importe noch offenen TR-064-Zugriff**. Das ist eine Firmware-Einschränkung, die kein Skript umgehen kann – auch RufBlocker nicht. Es gibt keinen Weg, die Speedport-Firmware dazu zu bringen, eine Liste zu laden.
+**Ehrliche Information:** Speedport-Router (Hybrid, Smart, Plus, Pro, Lumava …) und die meisten anderen Provider-Boxen (z. B. Vodafone TG/AR, MagentaZuhause-Geräte) unterstützen **weder Online-Blocklisten noch Telefonbuch-Importe noch offenen TR-064-Zugriff**. Das ist eine Firmware-Einschränkung, die kein Skript umgehen kann – **auch RufBlocker nicht**. Es gibt keinen Weg, die Speedport-Firmware dazu zu bringen, eine Liste zu laden. Wer dir etwas anderes verspricht, verkauft dir kein funktionierendes Speedport-Feature.
 
 **Was am Speedport praktikabel ist – nach Aufwand sortiert:**
 
@@ -128,24 +131,45 @@ curl -s http://<LXC-IP>:8181/blocklist.top.csv
 curl -s "http://<LXC-IP>:8181/blocklist.top.csv?min_sources=3"
 ```
 
-**2. vCard aufs Handy (praktischste Lösung)** – siehe unten, funktioniert auf iOS und Android.
+**2. vCard aufs Handy (praktischste Lösung)**
+`http://<LXC-IP>:8181/blocklist.vcf` auf dem Smartphone öffnen → Kontakte importieren (iOS: „Alle Kontakte hinzufügen"; Android: über die Kontakte-App). Die Nummern landen als „Spam …" im Telefonbuch – Anrufe erkennst du sofort.
 
-**3. Call-Blocker-App** – die App lädt die JSON/TXT-URL von RufBlocker selbst und aktualisiert sich damit automatisch (Android: „Should I Answer", „Call Blocker"; iOS: „Silence Unknown Callers" + importierte Spam-Kontakte).
+**3. Call-Blocker-App (aktualisiert sich selbst)**
+Die App lädt die Liste von RufBlocker und hält sie aktuell:
+- Android: z. B. „Should I Answer" oder „Call Blocker" – JSON/TXT-URL von RufBlocker eintragen
+- iOS: „Silence Unknown Callers" aktivieren (*Telefon → Stummschaltung unbekannter Anrufer*) – importierte Spam-Kontakte stören dann nicht mehr
 
 **4. FRITZ!Box / IP-Telefonanlage hinter den Speedport (die einzige vollautomatische Lösung)**
 Speedport bleibt Modem, die FRITZ!Box hängt dahinter und übernimmt die Telefonie – dort läuft RufBlocker automatisch (TR-064-Push oder XML-Abo, ohne manuelles Abtippen). Gebrauchte FRITZ!Boxen sind günstig; alternativ FreePBX/Asterisk als VM.
 
-> Kurz: **Am Speedport selbst geht keine automatische Liste.** Die realistischen Wege sind (a) Top-Liste manuell eintragen, (b) vCard + Call-Blocker-App am Handy, oder (c) FRITZ!Box/PBX dahinter.
+> **Kurz:** Am Speedport selbst geht keine automatische Liste. Die realistischen Wege sind (a) Top-Liste manuell eintragen, (b) vCard + Call-Blocker-App am Handy, oder (c) FRITZ!Box/PBX dahinter.
 
-### 🌐 Weitere Router & Systeme
+### ✅ UniFi / Ubiquiti
+
+**UniFi-Netzwerkgeräte (Cloud Gateway UDM/UXG, USG, Dream Router) sind Router/Firewalls – sie blockieren keine Telefonnummern.** Für Spam-Anrufe gibt es dort schlicht keine Funktion, weil kein Telefonie-Stack vorhanden ist (auch nicht per API/SSH nachrüstbar). Eine Blockliste „einzuspeisen" ist also nicht möglich – das ist keine Lücke in RufBlocker, sondern eine fehlende Funktion der Geräteklasse.
+
+**Aber:** UniFi deckt die *Telefonie* über **UniFi Talk** ab (eigene Cloud-Telefonanlage). Dort gibt es **Call Blocking** unter *Settings → Call Settings → Call Blocking* – allerdings **manuell gepflegt**, ohne Listen-Import oder API für externe Listen. RufBlocker kann UniFi Talk also nicht automatisch befüllen; praktikabel bleibt:
+
+| Ziel | Weg |
+|---|---|
+| UniFi Talk | Call Blocking manuell – Nummern aus `/blocklist.top.csv` (die wahrscheinlichsten Spam-Anrufer) eintragen |
+| DECT-/SIP-Telefone am UniFi-Netz | vCard importieren oder Call-Blocker-App mit RufBlocker-URL |
+| Vollautomatisch | FRITZ!Box/PBX (Asterisk/FreePBX) hinter dem UniFi-Gateway – dort läuft RufBlocker per TR-064 bzw. AGI/Dialplan |
+
+> **Kurz:** UniFi = Netzwerk, nicht Telefonie. Vollautomatik gibt es nur mit FRITZ!Box/PBX dahinter; UniFi Talk nimmt die Top-Liste manuell.
+
+### 🌐 Weitere Router, Anlagen & Systeme
 
 | Gerät/System | So geht's |
 |---|---|
+| **FRITZ!Box** | ✅ vollautomatisch: TR-064-Push (Variante A) oder XML-Online-Telefonbuch (Variante B) |
+| **UniFi Talk** | manuell: *Settings → Call Settings → Call Blocking*, Nummern aus `/blocklist.top.csv` |
 | **OpenWrt** (mit VoIP/LuCI) | `/blocklist.txt` oder `/blocklist.json` per Skript (cron) in eigene Sperrmechanismen laden |
-| **PF/OPNsense, Asterisk, FreePBX, Kamailio** | `/blocklist.txt` per AGI/Dialplan-Skript abrufen (Beispiel im JSON-Endpoint) |
-| **Yealink/Snom-Telefone** | vCard-Spam-Kontakte ins persönliche Telefonbuch importieren, oder Blacklist per provisioning-URL |
+| **Asterisk / FreePBX / Kamailio / 3CX** | `/blocklist.txt` per AGI/Dialplan-Skript abrufen – **vollautomatisch** (Blacklist-Context) |
+| **Grandstream / Yealink / Snom** | vCard-Spam-Kontakte importieren, oder Blacklist per Provisioning-URL (XML/CSV) |
 | **Nextcloud** | `/blocklist.vcf` als Adressbuch-Import, danach CardDAV-Sync auf alle Geräte |
-| **FRITZ!Fon & Tablets der Familie / …** | gleiche vCard-Datei auf allen Geräten importieren |
+| **FRITZ!Fon, Tablets, Handys der Familie** | gleiche vCard-Datei auf allen Geräten importieren |
+| **Speedport / Vodafone / Magenta & Co.** | nur manuell (Top-Liste) oder vCard – siehe oben |
 
 ---
 
