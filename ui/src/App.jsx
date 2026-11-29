@@ -62,6 +62,7 @@ export default function App() {
     { name: 'TXT', desc: 'Textliste', path: '/blocklist.txt' },
     { name: 'FRITZ-XML', desc: 'FRITZ!Box-Telefonbuch', path: '/blocklist.xml' },
     { name: 'vCard', desc: 'Handy-Kontakte', path: '/blocklist.vcf' },
+    { name: 'Top-CSV', desc: 'wahrscheinlichster Spam', path: '/blocklist.top.csv' },
     { name: 'CSV', desc: 'Tabellen', path: '/blocklist.csv' },
     { name: 'JSON', desc: 'Automatisierung', path: '/blocklist.json' },
   ]
@@ -97,9 +98,9 @@ export default function App() {
 
       {status.hint && (
         <section className="card hint">
-          <h3>👍 Fast fertig – nur noch Quellen eintragen</h3>
+          <h3>ℹ️ Hinweis zum Sync</h3>
           <p>{status.hint}</p>
-          <p className="dim">Im Container: <code>pct exec {status.host || '&lt;CTID&gt;'} -- nano /etc/rufblocker/sources.txt</code></p>
+          <p className="dim">Quellen im Container: <code>pct exec {status.host || '&lt;CTID&gt;'} -- nano /etc/rufblocker/sources.txt</code></p>
         </section>
       )}
 
@@ -141,6 +142,27 @@ export default function App() {
         <h3>📱 Auf Handy / Tablet (z. B. Speedport-Nutzer)</h3>
         <p className="dim">vCard öffnen oder importieren:</p>
         <CopyField label="vCard-URL" url={`${base}/blocklist.vcf`} />
+      </section>
+
+      <section className="card">
+        <h3>📡 Speedport &amp; Provider-Router</h3>
+        <p className="dim">
+          Speedport-Router (Hybrid, Smart, Plus, Pro, Lumava) können <strong>keine</strong> Online-Listen
+          abonnieren und haben <strong>keinen</strong> offenen TR-064-Zugriff – eine Firmware-Grenze,
+          die kein Skript umgehen kann. Was am Speedport praktikabel ist:
+        </p>
+        <ul className="dim">
+          <li><strong>Manuelle Rufsperren (wenige Plätze):</strong> <code>Top-Liste</code> als CSV öffnen – die
+            Nummern, die mehrere Quellen melden, zuerst eintragen (die wahrscheinlichsten Spam-Anrufer).</li>
+          <li><strong>Handy:</strong> vCard importieren – Spam-Nummern erscheinen im Telefonbuch.</li>
+          <li><strong>Call-Blocker-App:</strong> JSON/TXT-URL von RufBlocker eintragen (Android/iOS).</li>
+          <li><strong>Am zuverlässigsten:</strong> FRITZ!Box oder IP-Telefonanlage hinter den Speedport hängen
+            – dort läuft RufBlocker automatisch (TR-064-Push oder XML-Abo).</li>
+        </ul>
+        <CopyField label="Top-Liste (CSV, manuell eintragen)" url={`${base}/blocklist.top.csv`} />
+        <p className="dim" style={{ marginTop: 12 }}>
+          Ganzer CSV-Export zum Abtippen der wichtigsten Einträge: <code>/blocklist.csv</code>
+        </p>
       </section>
 
       {status.boxes?.length > 0 && (

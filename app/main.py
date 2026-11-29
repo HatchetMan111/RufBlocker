@@ -119,6 +119,18 @@ async def blocklist_json() -> list[str]:
     return tr064.read_blocklist()
 
 
+@app.get("/blocklist.top.csv", response_class=PlainTextResponse)
+async def blocklist_top_csv(min_sources: int = 2, limit: int = 0) -> PlainTextResponse:
+    """Top-Nummern (Name;Nummer) - nur Nummern, die mehrere Quellen melden,
+    absteigend nach Haeufigkeit. Fuer Router mit wenigen manuellen
+    Rufsperren-Eintraegen (z. B. Speedport: meist <= 20).
+    Parameter: min_sources (Default 2), limit (Default 0 = alle)."""
+    items = blocklist.top_numbers(min_sources=min_sources, limit=limit)
+    rows = "\n".join(f"Spam ({c} Listen);{n}" for n, c in items)
+    return PlainTextResponse("Name;Nummer\n" + rows + ("\n" if items else ""),
+                             media_type="text/csv")
+
+
 @app.get("/blocklist.xml")
 async def blocklist_xml() -> PlainTextResponse:
     import xml.sax.saxutils as sax

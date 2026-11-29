@@ -156,3 +156,33 @@ def test_config_sources_ueberschreibt_defaults(tmp_path, monkeypatch):
 
     monkeypatch.setattr(bl, "Path", fake_path)
     assert bl.load_config_sources() == ["https://example.com/meine-liste.txt"]
+
+
+# ---------- Top-Listen (manuelle Rufsperren, z. B. Speedport) ----------
+
+def test_top_numbers_leer_ohne_counts(tmp_path, monkeypatch):
+    monkeypatch.setattr(bl, "COUNTS_FILE", tmp_path / "counts.json")
+    assert bl.top_numbers(min_sources=2) == []
+
+
+def test_top_numbers_filtert_und_sortiert(tmp_path, monkeypatch):
+    counts = tmp_path / "counts.json"
+    counts.write_text('{"+4915111111111": 1, "+4915122222222": 3, "+4915133333333": 2}')
+    monkeypatch.setattr(bl, "COUNTS_FILE", counts)
+    tops = bl.top_numbers(min_sources=2)
+    assert [n for n, _ in tops] == ["+4915122222222", "+4915133333333"]
+    assert [c for _, c in tops] == [3, 2]
+
+
+def test_top_numbers_limit(tmp_path, monkeypatch):
+    counts = tmp_path / "counts.json"
+    counts.write_text('{"+4915111111111": 3, "+4915122222222": 2, "+4915133333333": 2}')
+    monkeypatch.setattr(bl, "COUNTS_FILE", counts)
+    assert len(bl.top_numbers(min_sources=1, limit=2)) == 2
+
+
+def test_top_numbers_kaputte_counts(tmp_path, monkeypatch):
+    counts = tmp_path / "counts.json"
+    counts.write_text("kein json")
+    monkeypatch.setattr(bl, "COUNTS_FILE", counts)
+    assert bl.top_numbers(min_sources=2) == []

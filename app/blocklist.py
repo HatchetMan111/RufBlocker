@@ -20,6 +20,7 @@ log = logging.getLogger("rufblocker.blocklist")
 
 DATA_DIR = Path("/var/lib/rufblocker")
 BLOCKLIST_FILE = DATA_DIR / "blocklist.txt"
+COUNTS_FILE = DATA_DIR / "counts.json"      # Nummer -> Anzahl meldender Quellen
 META_FILE = DATA_DIR / "meta.json"
 
 # Bekannte, öffentlich abrufbare Quellen - jede URL live verifiziert (2026-11-29).
@@ -191,6 +192,10 @@ def sync() -> dict:
     tmp = BLOCKLIST_FILE.with_suffix(".tmp")
     tmp.write_text("\n".join(sorted(numbers)) + "\n")
     tmp.replace(BLOCKLIST_FILE)
+    # Zaehler mitpersistieren: fuer "Top"-Exporte (manuelle Rufsperren-Liste)
+    counts_tmp = COUNTS_FILE.with_suffix(".tmp")
+    counts_tmp.write_text(json.dumps(numbers, indent=0, sort_keys=True))
+    counts_tmp.replace(COUNTS_FILE)
 
     if not sources:
         hint = ("Keine Quellen konfiguriert: /etc/rufblocker/sources.txt bearbeiten "
@@ -222,6 +227,32 @@ def read_blocklist() -> list[str]:
     if not BLOCKLIST_FILE.exists():
         return []
     return [l for l in BLOCKLIST_FILE.read_text().splitlines() if l.strip()]
+
+
+def read_counts() -> dict[str, int]:
+    """Melde-Haeufigkeit je Nummer (Anzahl Quellen, die sie fuehren).
+    Fuer Top-Listen: was in mehreren Listen steht, ist mit hoher
+    Wahrscheinlichkeit aktiver Spam - ideal fuer manuelle Rufsperren."""
+    if not COUNTS_FILE.exists():
+        return {}
+    try:
+        return json.loads(COUNTS_FILE.read_text())
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def top_numbers(min_sources: int = 2, limit: int = 0) -> list[tuple[str, int]]:
+    """Nummern, die von mindestens `min_sources` Quellen gemeldet wurden,
+    absteigend nach Haeufigkeit. `limit=0` = alle."""
+    counts = read_counts()
+    if not counts:
+        return []
+    items = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    if min_sources > 1:
+        items = [(n, c) for n, c in items if c >= min_sources]
+    if limit > 0:
+        items = items[:limit]
+    return items
 
 
 def get_meta() -> dict:

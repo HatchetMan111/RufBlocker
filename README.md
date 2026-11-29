@@ -10,6 +10,7 @@ RufBlocker lädt regelmäßig Spam-Nummern-Listen von **konfigurierbaren HTTP-Qu
 | 📄 **TXT** | `/blocklist.txt` | Skripte, OpenWrt, einfache Router |
 | 📇 **vCard** | `/blocklist.vcf` | Handy-Kontakte, Call-Blocker-Apps, Nextcloud |
 | 📊 **CSV** | `/blocklist.csv` | Tabellen, manuelle Importe |
+| 🎯 **Top-CSV** | `/blocklist.top.csv` | nur Nummern aus mehreren Quellen – für Router mit wenigen manuellen Rufsperren (Speedport) |
 | 🧩 **JSON** | `/blocklist.json` | Eigene Automatisierung |
 
 Dazu **TR-064-Push** direkt in beliebig viele FRITZ!Boxen.
@@ -109,16 +110,32 @@ Box lädt die Liste selbstständig im Abstand ihrer Wahl.
 
 ### ⚠️ Speedport (Telekom) & die meisten Provider-Router
 
-**Ehrliche Information:** Speedport-Router (Hybrid, Smart, Plus, Pro, Lumava …) und die meisten anderen Provider-Boxen (z. B. Vodafone TG/AR, MagentaZuhause-Geräte) unterstützen **weder Online-Blocklisten noch Telefonbuch-Importe noch offenen TR-064-Zugriff**. Das ist eine Firmware-Einschränkung, die kein Skript umgehen kann. Deine Optionen:
+**Ehrliche Information:** Speedport-Router (Hybrid, Smart, Plus, Pro, Lumava …) und die meisten anderen Provider-Boxen (z. B. Vodafone TG/AR, MagentaZuhause-Geräte) unterstützen **weder Online-Blocklisten noch Telefonbuch-Importe noch offenen TR-064-Zugriff**. Das ist eine Firmware-Einschränkung, die kein Skript umgehen kann – auch RufBlocker nicht. Es gibt keinen Weg, die Speedport-Firmware dazu zu bringen, eine Liste zu laden.
 
-1. **vCard auf das Handy** (praktischste Lösung): Öffne `http://<LXC-IP>:8181/blocklist.vcf` auf dem Smartphone → Kontakte importieren (iOS: „Alle Kontakte hinzufügen"; Android: über Kontakte-App importieren). Die Nummern landen als „Spam …" im Telefonbuch. Anrufe erkennst du sofort und ignorierst sie, oder du nutzt:
-2. **Call-Blocker-App kombinieren:**
-   - Android: z. B. „Should I Answer" oder „Call Blocker" – Filter für Nummern aus eigenen Kontakten/Kategorien, oder die App lädt selbst Blocklisten (JSON/TXT-URLs von RufBlocker nutzbar).
-   - iOS: „Silence Unknown Callers" aktivieren (*Telefon → Stummschaltung unbekannter Anrufer*) – die importierten Spam-Kontakte stören dann nicht mehr.
-3. **vorgeschaltete FRITZ!Box / PBX:** Wer weiterhin den Speedport als Modem nutzt, kann eine gebrauchte FRITZ!Box (oder eine IP-Telefonanlage wie eine Auerswald/FreePBX-VM) **hinter** den Speedport hängen und dort RufBlocker per Variante A/B einbinden.
-4. **Am Speedport manuell (begrenzt):** Speedports erlauben nur wenige manuelle Rufsperren-Einträge (meist ≤ 20, je nach Modell unter *Telefonie → Rufsperren*). Die CSV-Liste aus der UI hilft zum Abtippen der wichtigsten Nummern – für hunderte Spam-Nummern ungeeignet.
+**Was am Speedport praktikabel ist – nach Aufwand sortiert:**
 
-> Kurz: **Am Speedport selbst geht keine automatische Liste.** Der praktikable Weg ist vCard + Call-Blocker-App am Handy oder eine FRITZ!Box/PBX dahinter.
+**1. Manuelle Rufsperren (wenige Plätze, sofort machbar)**
+Speedports erlauben nur eine Handvoll manueller Rufsperren (je nach Modell ~20, unter *Telefonie → Rufsperren*). RufBlocker liefert dafür eine **Top-Liste**, die genau dieses Problem löst:
+
+- **`/blocklist.top.csv`** – nur Nummern, die **mehrere Quellen** melden (Default: mindestens 2), absteigend nach Häufigkeit. Das sind die wahrscheinlichsten aktiven Spam-Anrufer (aktuell ~20 Nummern) – die trägst du zuerst ein.
+- **`/blocklist.csv`** – die vollständige Liste zum Abtippen der wichtigsten Einträge.
+
+```bash
+# Top-Liste ansehen (Standard: mind. 2 Quellen, unbegrenzt)
+curl -s http://<LXC-IP>:8181/blocklist.top.csv
+
+# Strenger: nur Nummern aus allen 3 Quellen
+curl -s "http://<LXC-IP>:8181/blocklist.top.csv?min_sources=3"
+```
+
+**2. vCard aufs Handy (praktischste Lösung)** – siehe unten, funktioniert auf iOS und Android.
+
+**3. Call-Blocker-App** – die App lädt die JSON/TXT-URL von RufBlocker selbst und aktualisiert sich damit automatisch (Android: „Should I Answer", „Call Blocker"; iOS: „Silence Unknown Callers" + importierte Spam-Kontakte).
+
+**4. FRITZ!Box / IP-Telefonanlage hinter den Speedport (die einzige vollautomatische Lösung)**
+Speedport bleibt Modem, die FRITZ!Box hängt dahinter und übernimmt die Telefonie – dort läuft RufBlocker automatisch (TR-064-Push oder XML-Abo, ohne manuelles Abtippen). Gebrauchte FRITZ!Boxen sind günstig; alternativ FreePBX/Asterisk als VM.
+
+> Kurz: **Am Speedport selbst geht keine automatische Liste.** Die realistischen Wege sind (a) Top-Liste manuell eintragen, (b) vCard + Call-Blocker-App am Handy, oder (c) FRITZ!Box/PBX dahinter.
 
 ### 🌐 Weitere Router & Systeme
 
