@@ -1,0 +1,18 @@
+[Unit]
+Description=RufBlocker - FRITZ!Box Spam-Blocklist Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/rufblocker/app
+ExecStart=/usr/bin/python3 -m uvicorn main:app --host 0.0.0.0 --port ${PORT}
+Environment=PORT=8181
+Environment=SYNC_INTERVAL=21600
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+StateDirectory=rufblocker
+
+[Install]
+WantedBy=multi-user.target

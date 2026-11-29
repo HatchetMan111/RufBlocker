@@ -1,0 +1,5 @@
+node_modules/
+app/static/
+__pycache__/
+*.log
+install-debug.log

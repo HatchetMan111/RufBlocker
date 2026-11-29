@@ -1,0 +1,12 @@
+# /etc/rufblocker/sources.txt
+# Eine Quellen-URL pro Zeile. '#' ist Kommentar.
+# Erwartetes Format: Textliste, eine Telefonnummer pro Zeile (E.164, +49…, 0049…, 0… - alles wird normalisiert).
+#
+# Beispiele für mögliche Quellen (bitte auf Aktualität/Existenz prüfen):
+# https://raw.githubusercontent.com/USER/IRGENDEIN-LISTEN-REPO/main/liste.txt
+#
+# Hinweis zu PhoneBlock (phoneblock.net, Community-gepflegt, Gratis-Konto):
+# PhoneBlock stellt seine Liste primär per CardDAV bereit. Die FRITZ!Box kann
+# CardDAV-Telefonbücher direkt abonnieren (Telefonie → Telefonbuch → Online-
+# Telefonbuch → CardDAV-Anbieter). RufBlocker ergänzt das: eigene Listen von
+# beliebigen HTTP-Quellen sammeln, mergen und per TR-064 in alle Boxen pushen.
