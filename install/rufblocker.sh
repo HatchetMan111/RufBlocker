@@ -25,7 +25,7 @@
 
 # ---------- Variablen (Community-Scripts-Konvention) ---------------------------
 APP_NAME="rufblocker"
-SCRIPT_VERSION="v1.4.0"
+SCRIPT_VERSION="v1.4.1"
 SCRIPT_URL="https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh"
 REPO_URL="${REPO_URL:-https://github.com/HatchetMan111/RufBlocker.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
@@ -222,6 +222,23 @@ verify_ct_started() {
   fi
   msg_ok "CT ${CT_ID} gestartet."
 }
+wait_ct_network() {
+  # IP-Poll: Container könnte gerade erst gebootet haben (DHCP-Race).
+  local ok=0
+  for _ in $(seq 1 30); do
+    if pct exec "${CT_ID}" -- bash -c "ip route get 1.1.1.1" >/dev/null 2>&1; then ok=1; break; fi
+    sleep 2
+  done
+  if [ "${ok}" -ne 1 ]; then
+    msg_error "CT ${CT_ID} hat nach 60s kein Netzwerk (DHCP/DNS-Race?)."
+    msg_error "Manuell pruefen:  pct exec ${CT_ID} -- bash -c 'ip route get 1.1.1.1'   |   pct status ${CT_ID}"
+    return 1
+  fi
+  return 0
+}
+get_ct_ip() {
+  pct exec "${CT_ID}" -- hostname -I 2>/dev/null | awk '{print $1}' || true
+}
 
 # ---------- Template-Auswahl -----------------------------------------------------
 find_template() {
@@ -303,6 +320,158 @@ find_template() {
   exit 1
 }
 
+# ---------- App im Container installieren ----------------------------------------
+install_app_in_ct() {
+  # Inner-Script als Datei ins CT pushen und mit Log-Mitschnitt ausfuehren.
+  # Bei Fehlschlag zeigt der Host die letzten Logzeilen (statt stiller FAIL).
+  msg_info "Installiere Abhängigkeiten + RufBlocker im Container …"
+  local inner_file
+  inner_file=$(mktemp)
+  cat > "${inner_file}" <<'INNEREOF'
+#!/usr/bin/env bash
+# RufBlocker Inner-Install - laeuft im CT. Werte kommen via env:
+#   APP_NAME, REPO_URL, REPO_BRANCH, WEB_PORT
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C LANG=C
+
+LOG_TAG="[rufblocker-inner]"
+echo "${LOG_TAG} Start (WEB_PORT=${WEB_PORT})"
+
+# ---------- DNS: checken und notfalls reparieren --------------------------------
+# Debian-Template + flaky DHCP-DNS: apt stirbt mit 'Temporary failure resolving',
+# obwohl das Netz gruen war. Dann: resolv.conf mit einem funktionierenden
+# Nameserver reparieren (aktuelle NS, Gateway, oeffentliche Resolver testen).
+dns_ok() { timeout 6 getent hosts deb.debian.org >/dev/null 2>&1; }
+if ! dns_ok; then
+  echo "${LOG_TAG} DNS schlaegt fehl - repariere resolv.conf ..."
+  cp /etc/resolv.conf /etc/resolv.conf.rufblocker-orig 2>/dev/null || true
+  dns_candidates() {
+    awk '/^nameserver /{print $2}' /etc/resolv.conf 2>/dev/null || true
+    ip route 2>/dev/null | awk '/^default/{print $3}' || true
+    echo "1.1.1.1"; echo "8.8.8.8"
+  }
+  USED_NS=""
+  for ns in $(dns_candidates | awk 'NF && !seen[$0]++'); do
+    printf 'nameserver %s\n' "${ns}" > /etc/resolv.conf
+    if dns_ok && { sleep 2; dns_ok; }; then USED_NS="${ns}"; break; fi
+  done
+  if [ -n "${USED_NS}" ]; then
+    : > /etc/resolv.conf
+    printf 'nameserver %s\n' "${USED_NS}" >> /etc/resolv.conf
+    for ns in $(dns_candidates | awk 'NF && !seen[$0]++'); do
+      [ "${ns}" = "${USED_NS}" ] || printf 'nameserver %s\n' "${ns}" >> /etc/resolv.conf
+    done
+    echo "${LOG_TAG} DNS ok via ${USED_NS} (Original gesichert: /etc/resolv.conf.rufblocker-orig)."
+  else
+    echo "${LOG_TAG} WARNUNG: kein Nameserver aufloesbar - apt koennte scheitern. Restauriere Original."
+    cp /etc/resolv.conf.rufblocker-orig /etc/resolv.conf 2>/dev/null || true
+  fi
+fi
+chmod 0644 /etc/resolv.conf /etc/hosts /etc/nsswitch.conf 2>/dev/null || true
+
+# ---------- apt-Sandbox (_apt): Selbsttest, im Notfall als root ------------------
+# apt's http-Methode laeuft als _apt - kann dieser die Resolver-Dateien nicht
+# lesen, meldet apt 'Temporary failure resolving', obwohl getent (root) geht.
+APT_OPTS=(-o Acquire::Retries=3)
+if command -v runuser >/dev/null 2>&1 && id _apt >/dev/null 2>&1; then
+  if ! runuser -u _apt -- getent hosts deb.debian.org >/dev/null 2>&1; then
+    echo "${LOG_TAG} apt-Sandbox (_apt) kann nicht aufloesen - korrigiere Dateirechte ..."
+    chmod 0644 /etc/resolv.conf /etc/hosts /etc/nsswitch.conf 2>/dev/null || true
+    if runuser -u _apt -- getent hosts deb.debian.org >/dev/null 2>&1; then
+      echo "${LOG_TAG} _apt loest jetzt (Rechte korrigiert)."
+    else
+      echo "${LOG_TAG} _apt weiterhin tot - apt-Methoden laufen als root (APT::Sandbox::User=root)."
+      APT_OPTS+=(-o APT::Sandbox::User=root)
+    fi
+  fi
+fi
+
+# ---------- apt: update + Pakete (3 Versuche, Endversuch sichtbar) ---------------
+PKGS="python3 python3-pip python3-venv git curl ca-certificates nodejs npm"
+echo "${LOG_TAG} >>> apt-get update ..."
+APT_OK=0
+for attempt in 1 2 3; do
+  if timeout 300 apt-get update -qq "${APT_OPTS[@]}"; then APT_OK=1; break; fi
+  echo "${LOG_TAG} apt-get update Versuch ${attempt} fehlgeschlagen - wiederhole in 10 s ..."
+  sleep 10
+done
+if [ "${APT_OK}" != "1" ]; then
+  echo "${LOG_TAG} apt-get update endgueltig fehlgeschlagen - sichtbarer Testlauf (echter Fehler):"
+  timeout 120 apt-get update || true
+  exit 1
+fi
+
+echo "${LOG_TAG} >>> apt: installiere Pakete (${PKGS}) ..."
+APT_OK=0
+for attempt in 1 2 3; do
+  if timeout 900 apt-get install -y -qq "${APT_OPTS[@]}" --no-install-recommends ${PKGS}; then APT_OK=1; break; fi
+  echo "${LOG_TAG} apt-get install Versuch ${attempt} fehlgeschlagen - wiederhole mit --fix-missing ..."
+  timeout 300 apt-get update -qq "${APT_OPTS[@]}" >/dev/null 2>&1 || true
+  apt-get install -y -qq --fix-missing >/dev/null 2>&1 || true
+  sleep 5
+done
+if [ "${APT_OK}" != "1" ]; then
+  echo "${LOG_TAG} apt-get install endgueltig fehlgeschlagen - sichtbarer Testlauf (echter Fehler):"
+  timeout 300 apt-get install -y "${APT_OPTS[@]}" --no-install-recommends ${PKGS} || true
+  exit 1
+fi
+if ! command -v node >/dev/null 2>&1 && ! command -v nodejs >/dev/null 2>&1; then
+  echo "${LOG_TAG} FEHLER: nodejs trotz apt nicht vorhanden (PATH/Paketliste pruefen)."
+  exit 1
+fi
+
+# ---------- venv + fastapi/uvicorn ------------------------------------------------
+echo "${LOG_TAG} >>> pip: venv + fastapi/uvicorn ..."
+python3 -m venv "/opt/${APP_NAME}-venv"
+timeout 300 "/opt/${APP_NAME}-venv/bin/pip" install --quiet --upgrade pip
+timeout 300 "/opt/${APP_NAME}-venv/bin/pip" install --quiet fastapi 'uvicorn[standard]'
+
+# ---------- App holen --------------------------------------------------------------
+echo "${LOG_TAG} >>> git clone RufBlocker ..."
+if [ ! -d "/opt/${APP_NAME}/.git" ]; then
+  timeout 300 git clone --depth 1 -b "${REPO_BRANCH}" "${REPO_URL}" "/opt/${APP_NAME}"
+else
+  echo "${LOG_TAG} App-Checkout vorhanden - ueberspringe clone."
+fi
+cd "/opt/${APP_NAME}"
+
+# ---------- UI bauen ----------------------------------------------------------------
+echo "${LOG_TAG} >>> Baue React-UI (npm install, kann einige Minuten dauern) ..."
+if ! (
+  cd ui \
+    && timeout 900 npm install --no-audit --no-fund >/dev/null 2>&1 \
+    && npm run build \
+    && echo "${LOG_TAG} UI gebaut."
+); then
+  echo "${LOG_TAG} WARNUNG: UI-Build fehlgeschlagen (RAM/Netz?) - Backend/API laeuft trotzdem (Fallback-Seite)."
+fi
+
+# ---------- Service ------------------------------------------------------------------
+echo "${LOG_TAG} >>> Installiere Service ..."
+mkdir -p "/etc/${APP_NAME}" "/var/lib/${APP_NAME}"
+[ -f "/etc/${APP_NAME}/sources.txt" ] || cp deploy/sources.example.txt "/etc/${APP_NAME}/sources.txt"
+[ -f "/etc/${APP_NAME}/boxes.json" ] || cp deploy/boxes.example.json "/etc/${APP_NAME}/boxes.json"
+sed -i "s|^ExecStart=.*|ExecStart=/opt/${APP_NAME}-venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port ${WEB_PORT}|" "deploy/${APP_NAME}.service"
+sed -i "s|^Environment=PORT=.*|Environment=PORT=${WEB_PORT}|" "deploy/${APP_NAME}.service"
+sed -i "s|^WorkingDirectory=.*|WorkingDirectory=/opt/${APP_NAME}/app|" "deploy/${APP_NAME}.service"
+cp "deploy/${APP_NAME}.service" "/etc/systemd/system/${APP_NAME}.service"
+systemctl daemon-reload
+systemctl enable "${APP_NAME}.service" >/dev/null
+systemctl restart "${APP_NAME}.service"
+echo "${LOG_TAG} FERTIG."
+INNEREOF
+  pct push "${CT_ID}" "${inner_file}" "/root/${APP_NAME}-inner.sh" --perms 0700
+  rm -f "${inner_file}"
+  msg_info "Führe Installation im CT aus (Log: /var/log/${APP_NAME}-setup.log) …"
+  if ! pct exec "${CT_ID}" -- bash -c "set -o pipefail; env APP_NAME='${APP_NAME}' REPO_URL='${REPO_URL}' REPO_BRANCH='${REPO_BRANCH}' WEB_PORT='${WEB_PORT}' bash '/root/${APP_NAME}-inner.sh' 2>&1 | tee '/var/log/${APP_NAME}-setup.log'"; then
+    msg_error "Installation im Container fehlgeschlagen – die letzten 60 Zeilen des Setup-Logs:"
+    pct exec "${CT_ID}" -- tail -n 60 "/var/log/${APP_NAME}-setup.log" 2>/dev/null || true
+    msg_error "Vollständiges Log im CT:  pct exec ${CT_ID} -- cat /var/log/${APP_NAME}-setup.log"
+    return 1
+  fi
+  return 0
+}
+
 # ---------- Modi -----------------------------------------------------------------
 do_status() {
   check_root; pve_check
@@ -311,7 +480,7 @@ do_status() {
   local st ip svc api
   st=$(pct status "${CT_ID}" 2>&1 || true)
   if [[ "${st}" == *"running"* ]]; then
-    ip=$(pct exec "${CT_ID}" -- hostname -I 2>/dev/null | awk '{print $1}' || true)
+    ip=$(get_ct_ip)
     svc=$(pct exec "${CT_ID}" -- systemctl is-active "${APP_NAME}" 2>/dev/null || echo "unbekannt")
     echo " Service: ${svc}"
     echo " IP:      ${ip}"
@@ -348,20 +517,28 @@ main_install() {
   STORAGE=$(select_storage)
   msg_ok "Storage (Thin-Pool bevorzugt): ${STORAGE}"
 
-  # ---------- Existierenden Container erkennen (Idempotenz) ---------------------
+  # ---------- Existierenden Container erkennen (Update / Repair) -----------------
   if pct status "${CT_ID}" >/dev/null 2>&1; then
-    msg_info "CT ${CT_ID} existiert bereits – aktualisiere nur die App im Container …"
+    msg_info "CT ${CT_ID} existiert bereits – prüfe Installationsstand …"
     ensure_ct_running
-    if ! pct exec "${CT_ID}" -- bash -c "REPO_URL='${REPO_URL}' REPO_BRANCH='${REPO_BRANCH}' bash /opt/${APP_NAME}/scripts/update.sh"; then
-      msg_error "Update im Container fehlgeschlagen (s.o.)."
-      exit 1
+    if pct exec "${CT_ID}" -- test -d "/opt/${APP_NAME}/.git" >/dev/null 2>&1; then
+      msg_info "App installiert – aktualisiere nur die App im Container …"
+      if ! pct exec "${CT_ID}" -- bash -c "REPO_URL='${REPO_URL}' REPO_BRANCH='${REPO_BRANCH}' bash /opt/${APP_NAME}/scripts/update.sh"; then
+        msg_error "Update im Container fehlgeschlagen (s.o.)."
+        exit 1
+      fi
+    else
+      msg_info "App im CT nicht (vollständig) installiert – führe Installation aus (Repair) …"
+      if ! wait_ct_network; then exit 1; fi
+      if ! install_app_in_ct; then exit 1; fi
     fi
     if ! pct exec "${CT_ID}" -- systemctl is-active "${APP_NAME}" >/dev/null; then
-      msg_error "Service nach Update nicht aktiv. Logs:  pct exec ${CT_ID} -- journalctl -u ${APP_NAME} -n 50 --no-pager"
+      msg_error "Service nicht aktiv. Logs:  pct exec ${CT_ID} -- journalctl -u ${APP_NAME} -n 50 --no-pager"
       exit 1
     fi
-    CT_IP=$(pct exec "${CT_ID}" -- hostname -I 2>/dev/null | awk '{print $1}' || true)
-    msg_ok "RufBlocker aktualisiert: http://${CT_IP}:${WEB_PORT}"
+    CT_IP=$(get_ct_ip)
+    msg_ok "RufBlocker bereit: http://${CT_IP}:${WEB_PORT}"
+    trap - ERR
     exit 0
   fi
 
@@ -382,64 +559,15 @@ main_install() {
   verify_ct_started
 
   msg_info "Warte auf Netzwerk im Container …"
-  local net_ok=0
-  for _ in $(seq 1 30); do
-    if pct exec "${CT_ID}" -- bash -c "ip route get 1.1.1.1" >/dev/null 2>&1; then net_ok=1; break; fi
-    sleep 2
-  done
-  if [ "${net_ok}" -ne 1 ]; then
-    msg_error "CT ${CT_ID} hat nach 60s kein Netzwerk (DHCP/DNS-Race?)."
-    msg_error "Manuell pruefen:  pct exec ${CT_ID} -- bash -c 'ip route get 1.1.1.1'   |   pct status ${CT_ID}"
-    exit 1
-  fi
-  CT_IP=$(pct exec "${CT_ID}" -- hostname -I 2>/dev/null | awk '{print $1}' || true)
+  if ! wait_ct_network; then exit 1; fi
+  CT_IP=$(get_ct_ip)
   if [ -z "${CT_IP}" ]; then
     msg_error "Keine IP vom CT erhalten."
     exit 1
   fi
   msg_ok "Container ${APP_NAME} läuft, IP: ${CT_IP}"
 
-  # ---------- App im Container installieren --------------------------------------
-  msg_info "Installiere Abhängigkeiten + RufBlocker im Container …"
-  if ! pct exec "${CT_ID}" -- bash -c "set -euo pipefail
-  export DEBIAN_FRONTEND=noninteractive
-  echo '>>> apt-get update …'
-  timeout 300 apt-get update -qq
-  echo '>>> apt: installiere Pakete (python3, venv, git, curl, nodejs, npm) …'
-  timeout 600 apt-get install -y -qq python3 python3-pip python3-venv git curl ca-certificates nodejs npm >/dev/null
-  echo '>>> pip: installiere fastapi/uvicorn …'
-  python3 -m venv /opt/${APP_NAME}-venv
-  timeout 300 /opt/${APP_NAME}-venv/bin/pip install --quiet --upgrade pip
-  timeout 300 /opt/${APP_NAME}-venv/bin/pip install --quiet fastapi 'uvicorn[standard]'
-  echo '>>> git clone RufBlocker …'
-  timeout 300 git clone --depth 1 -b '${REPO_BRANCH}' '${REPO_URL}' /opt/${APP_NAME}
-  cd /opt/${APP_NAME}
-  echo '>>> Baue React-UI (npm install, kann einige Minuten dauern) …'
-  cd ui
-  timeout 900 npm install --no-audit --no-fund >/dev/null 2>&1
-  if npm run build 2>&1; then
-    echo '>>> UI gebaut.'
-  else
-    echo '>>> WARNUNG: UI-Build fehlgeschlagen - Backend/API laeuft trotzdem (Fallback-Seite).'
-    echo '>>>          Details oben; Spaeter behebbar mit: cd /opt/${APP_NAME}/ui && npm install && npm run build'
-  fi
-  cd ..
-  echo '>>> Installiere Service …'
-  mkdir -p /etc/${APP_NAME} /var/lib/${APP_NAME}
-  [ -f /etc/${APP_NAME}/sources.txt ] || cp deploy/sources.example.txt /etc/${APP_NAME}/sources.txt
-  [ -f /etc/${APP_NAME}/boxes.json ]   || cp deploy/boxes.example.json /etc/${APP_NAME}/boxes.json
-  sed -i 's|^ExecStart=.*|ExecStart=/opt/${APP_NAME}-venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port ${WEB_PORT}|' deploy/${APP_NAME}.service
-  sed -i 's|^Environment=PORT=.*|Environment=PORT=${WEB_PORT}|' deploy/${APP_NAME}.service
-  sed -i 's|^WorkingDirectory=.*|WorkingDirectory=/opt/${APP_NAME}/app|' deploy/${APP_NAME}.service
-  cp deploy/${APP_NAME}.service /etc/systemd/system/${APP_NAME}.service
-  systemctl daemon-reload
-  systemctl enable ${APP_NAME}.service >/dev/null
-  systemctl restart ${APP_NAME}.service
-"; then
-    msg_error "Installation im Container fehlgeschlagen – vollständiger Trace oben."
-    msg_error "Debug:  pct exec ${CT_ID} -- journalctl -u ${APP_NAME} -n 100 --no-pager"
-    exit 1
-  fi
+  if ! install_app_in_ct; then exit 1; fi
 
   # ---------- Verifikation --------------------------------------------------------
   msg_info "Verifikation: Service-Status …"

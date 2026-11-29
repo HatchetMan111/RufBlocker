@@ -47,6 +47,11 @@ case "$cmd" in
       if [[ -f "$S/lever_update_fails" ]]; then echo "mock: update failed" >&2; exit 1; fi
       exit 0
     fi
+    if [[ "$inner" == *"/root/rufblocker-inner.sh"* ]]; then
+      if [[ -f "$S/lever_install_fails" ]]; then echo "mock: inner install failed" >&2; exit 1; fi
+      touch "$S/app_installed"
+      exit 0
+    fi
     if [[ "$inner" == *"ip route get"* ]]; then
       if [[ -f "$S/lever_net_down" ]]; then exit 1; fi
       exit 0
@@ -60,6 +65,11 @@ case "$cmd" in
     fi
     if [[ "$inner" == *"/api/refresh"* || "$inner" == *"-X POST"* ]]; then exit 0; fi
     if [[ "$inner" == *"journalctl"* ]]; then echo "mock: journal logs"; exit 0; fi
+    if [[ "$inner" == *"test -d"* ]]; then
+      # Installationsstand-Pruefung des Hosts: App-Checkout vorhanden?
+      if [[ -f "$S/app_installed" ]]; then exit 0; fi
+      exit 1
+    fi
     if [[ "$inner" == *"test -f"* ]]; then exit 0; fi
     exit 0
     ;;

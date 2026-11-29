@@ -26,7 +26,7 @@ PASS=0; FAIL=0
 
 # ---------- Fixtures / Levers -------------------------------------------------
 reset_case() {
-  rm -f "$ST"/fx_* "$ST"/lever_* "$ST"/out "$ST"/rc "$ST"/calls.log "$ST"/ct_exists 2>/dev/null || true
+  rm -f "$ST"/fx_* "$ST"/lever_* "$ST"/out "$ST"/rc "$ST"/calls.log "$ST"/ct_exists "$ST"/app_installed 2>/dev/null || true
   cat > "$ST/fx_pveam_available" <<'EOF'
 system          debian-11-standard_11.7-1_amd64.tar.zst
 system          debian-12-standard_12.12-1_amd64.tar.zst
@@ -158,9 +158,10 @@ case_7() { echo "Case 7: pveam update fehlschlag -> Warnung, Cache-Liste wird tr
   assert_has "'pveam update' meldete einen Fehler"
   assert_has "Template: local:vztmpl/debian-12-standard_12.12-1_amd64.tar.zst"
 }
-case_8() { echo "Case 8: CT existiert bereits -> Update-Pfad statt Neuinstallation"
+case_8() { echo "Case 8: CT existiert bereits mit App -> Update-Pfad statt Neuinstallation"
   reset_case
   seed_ct
+  touch "$ST/app_installed"
   run_installer
   assert_rc 0
   assert_has "existiert bereits"
@@ -170,6 +171,7 @@ case_8() { echo "Case 8: CT existiert bereits -> Update-Pfad statt Neuinstallati
 case_9() { echo "Case 9: Update im CT fehlschlag -> klare Meldung, Exit 1"
   reset_case
   seed_ct
+  touch "$ST/app_installed"
   lever update_fails
   run_installer
   assert_rc 1
@@ -252,6 +254,26 @@ case_19() { echo "Case 19: CT_TEMPLATE manuell gesetzt -> kein pveam, Template 1
   assert_no_calls "pveam download"
   assert_calls "pct create 109 local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst"
 }
+case_20() { echo "Case 20: CT existiert OHNE App (Halb-Install) -> Repair-Pfad mit Inner-Script"
+  reset_case
+  seed_ct
+  run_installer
+  assert_rc 0
+  assert_has "führe Installation aus (Repair)"
+  assert_calls "pct push"
+  assert_calls "/root/rufblocker-inner.sh"
+  assert_no_calls "update.sh"
+  assert_has "RufBlocker bereit: http://10.120.1.99:8181"
+}
+case_21() { echo "Case 21: Inner-Install schlägt fehl -> Log-Tail sichtbar statt stiller FAIL"
+  reset_case
+  lever install_fails
+  run_installer
+  assert_rc 1
+  assert_has "die letzten 60 Zeilen des Setup-Logs"
+  assert_calls "tail -n 60"
+  assert_has "cat /var/log/rufblocker-setup.log"
+}
 
 # ---------- Runner-Loop ------------------------------------------------------------
 run_case() {
@@ -275,6 +297,8 @@ run_case() {
     17) case_17 ;;
     18) case_18 ;;
     19) case_19 ;;
+    20) case_20 ;;
+    21) case_21 ;;
     *)  echo "Unbekannter Case: $1"; exit 2 ;;
   esac
 }
@@ -282,7 +306,7 @@ run_case() {
 if [ $# -gt 0 ]; then
   IFS=',' read -r -a WANTED <<< "$1"
 else
-  WANTED=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19)
+  WANTED=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21)
 fi
 for w in "${WANTED[@]}"; do
   run_case "$w"

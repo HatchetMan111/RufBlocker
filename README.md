@@ -93,7 +93,7 @@ Box lädt die Liste selbstständig im Abstand ihrer Wahl.
 
 ## 🔧 Betreiben
 
-Der Installer ist idempotent: erneuter Aufruf des Einzeilers aktualisiert nur die App im bestehenden CT (erkannt am Hostnamen `rufblocker`).
+Der Installer ist idempotent: erneuter Aufruf des Einzeilers aktualisiert nur die App im bestehenden CT (erkannt am Hostnamen `rufblocker`). Existiert der CT, **ohne** dass die App drin ist (z. B. nach abgebrochenem Lauf), führt er die Installation automatisch nach (**Repair-Pfad**). Das komplette Setup-Log liegt im CT unter `/var/log/rufblocker-setup.log` – bei Fehlern zeigt der Installer die letzten 60 Zeilen direkt im Output an. Der In-Container-Install repariert flaky DNS selbst (resolv.conf-Fallback auf Gateway/1.1.1.1/8.8.8.8) und umgeht den bekannten apt-Sandbox-Bug (`_apt` kann nicht auflösen → `APT::Sandbox::User=root`).
 
 ```bash
 # Status / Deinstallation direkt vom Host (ohne pct enter)
