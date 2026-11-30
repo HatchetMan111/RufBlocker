@@ -57,9 +57,11 @@ Die Engine erkennt die Formate automatisch – **Textliste** (eine Nummer pro Ze
 
 **PhoneBlock** ([phoneblock.net](https://phoneblock.net), 11.000+ Nummern, täglich gepflegt) ist die beste deutsche Quelle – und **jetzt direkt in RufBlocker integrierbar**:
 
-1. **Gratis-Konto** erstellen: [phoneblock.net](https://phoneblock.net) → „Registrieren“ → E-Mail bestätigen
-2. In der **Web-UI** die Karte **„📇 PhoneBlock verbinden“** öffnen und E-Mail + Passwort eintragen (oder einen Token, falls du einen aus deinem Konto hast) → **„Verbinden & synchronisieren“**
+1. **Gratis-Konto** erstellen: [phoneblock.net](https://phoneblock.net) → „Registrieren“ → die **Willkommens-Mail** enthält Benutzername (UUID) und Passwort
+2. In der **Web-UI** die Karte **„📇 PhoneBlock verbinden“** öffnen und **Benutzername (UUID) + Passwort** eintragen (oder einen Token, falls du einen aus deinem Konto hast) → **„Verbinden & synchronisieren“**
 3. Fertig: RufBlocker lädt deine persönliche PhoneBlock-Liste **bei jedem Sync automatisch** mit (per Basic Auth bzw. Token, Zugang nur im Container unter `/etc/rufblocker/phoneblock.json`, nur root lesbar) und verteilt sie in **alle** Ausgaben (XML, TXT, vCard, CSV) und per TR-064 in alle Boxen.
+
+> **Fehlermeldung „HTTP Error 404“** beim Verbinden: Das war ein Bug in RufBlocker (fehlender `/phoneblock`-Pfad im API-URL) und ist mit v1.4.2 behoben – Installer einfach erneut ausführen (Update-Pfad) und den Zugang neu eintragen. Ein **401** bedeutet dagegen „Benutzername/Passwort falsch“.
 
 Status siehst du jederzeit in derselben Karte („Verbunden – letzter Import: N Nummern“) bzw. im API-Feld `phoneblock` von `/api/status`. Alternativ kann die FRITZ!Box die persönliche PhoneBlock-URL auch direkt abonnieren (*Anrufe → Rufsperrlisten → „Datei abonnieren“*) – das läuft dann ohne RufBlocker.
 

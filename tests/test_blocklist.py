@@ -230,7 +230,7 @@ def test_phoneblock_config_token(tmp_path, monkeypatch):
     cfg.write_text('{"token": "abc123"}')
     monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
     pb = bl.load_phoneblock()
-    assert pb["url"].endswith("token=abc123")
+    assert pb["url"] == bl.PHONE_BLOCK_URL + "&token=abc123"
     assert bl.phoneblock_auth(pb) is None
 
 
@@ -239,8 +239,15 @@ def test_phoneblock_config_basic(tmp_path, monkeypatch):
     cfg.write_text('{"email": "a@b.de", "password": "pw"}')
     monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
     pb = bl.load_phoneblock()
-    assert pb["url"] == "https://phoneblock.net/api/blocklist?format=json"
+    assert pb["url"] == bl.PHONE_BLOCK_URL
     assert bl.phoneblock_auth(pb) == "a@b.de:pw"
+
+
+def test_phoneblock_url_hat_context_path():
+    # Regression: ohne /phoneblock liefert der Server 302/404 statt 401
+    assert bl.PHONE_BLOCK_URL.startswith("https://phoneblock.net/phoneblock/api/blocklist")
+    assert "?format=json" in bl.PHONE_BLOCK_URL
+    assert "/api/blocklist" not in bl.PHONE_BLOCK_URL.replace("/phoneblock/api/blocklist", "")
 
 
 def test_phoneblock_config_unvollstaendig(tmp_path, monkeypatch):

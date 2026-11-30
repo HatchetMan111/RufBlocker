@@ -25,7 +25,7 @@
 
 # ---------- Variablen (Community-Scripts-Konvention) ---------------------------
 APP_NAME="rufblocker"
-SCRIPT_VERSION="v1.4.1"
+SCRIPT_VERSION="v1.4.2"
 SCRIPT_URL="https://raw.githubusercontent.com/HatchetMan111/RufBlocker/main/install/rufblocker.sh"
 REPO_URL="${REPO_URL:-https://github.com/HatchetMan111/RufBlocker.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"

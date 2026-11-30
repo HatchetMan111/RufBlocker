@@ -181,13 +181,13 @@ export default function App() {
           <>
             <ol className="dim">
               <li>Kostenloses Konto erstellen: <a href="https://phoneblock.net/phoneblock" target="_blank" rel="noreferrer">phoneblock.net</a> → „Registrieren“</li>
-              <li>E-Mail bestätigen, dann in der App/Weboberfläche Spam-Nummern melden (optional, aber nötig für die Community-Liste)</li>
-              <li>Zugangsdaten hier eintragen – RufBlocker erledigt den Rest automatisch</li>
+              <li>Die Willkommens-Mail enthält <strong>Benutzername (UUID)</strong> und <strong>Passwort</strong> – beides hier eintragen</li>
+              <li>Optional in der PhoneBlock-App Spam-Nummern melden, damit die Community-Liste wächst</li>
             </ol>
             <div className="form">
-              <label>E-Mail
-                <input type="email" value={pbEmail} onChange={(e) => setPbEmail(e.target.value)}
-                       placeholder="du@beispiel.de" autoComplete="username" />
+              <label>Benutzername (UUID aus der Mail) oder E-Mail
+                <input type="text" value={pbEmail} onChange={(e) => setPbEmail(e.target.value)}
+                       placeholder="daa3a2f4-…" autoComplete="username" />
               </label>
               <label>Passwort
                 <input type="password" value={pbPassword} onChange={(e) => setPbPassword(e.target.value)}

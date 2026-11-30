@@ -177,12 +177,16 @@ def _fetch_numbers(url: str, auth: str | None = None) -> list[str]:
 
 
 PHONE_BLOCK_CONFIG = Path("/etc/rufblocker/phoneblock.json")
+# Achtung: Context-Path /phoneblock ist Pflicht (sonst 404/302).
+# Verifiziert 2026-11-30: /api/blocklist -> 302, /phoneblock/api/blocklist -> 401.
+PHONE_BLOCK_URL = "https://phoneblock.net/phoneblock/api/blocklist?format=json"
 
 
 def load_phoneblock() -> dict | None:
     """PhoneBlock-Zugang aus /etc/rufblocker/phoneblock.json, sonst None.
     Format: {"email": "...", "password": "...", "token": "..."} -
-    token (falls vorhanden) hat Vorrang vor email/password."""
+    Im Feld 'email' steht der PhoneBlock-Benutzername (laut Willkommensmail
+    eine UUID) oder die E-Mail-Adresse; token (falls vorhanden) hat Vorrang."""
     if not PHONE_BLOCK_CONFIG.exists():
         return None
     try:
@@ -193,11 +197,10 @@ def load_phoneblock() -> dict | None:
     if not isinstance(cfg, dict):
         return None
     if cfg.get("token"):
-        cfg["url"] = ("https://phoneblock.net/api/blocklist?format=json"
-                      f"&token={cfg['token']}")
+        cfg["url"] = f"{PHONE_BLOCK_URL}&token={cfg['token']}"
         return cfg
     if cfg.get("email") and cfg.get("password"):
-        cfg["url"] = "https://phoneblock.net/api/blocklist?format=json"
+        cfg["url"] = PHONE_BLOCK_URL
         return cfg
     return None
 
