@@ -19,7 +19,6 @@ header p { color: #8b949e; margin: 4px 0 24px; }
 }
 .stat .big { font-size: 1.9rem; font-weight: 700; margin: 0; font-variant-numeric: tabular-nums; }
 .dim { color: #8b949e; font-size: .88rem; margin: 6px 0 0; }
-.ok { border-color: #238636; }
 .warn { border-color: #9e6a03; }
 .err { border-color: #b3403a; }
 .hint { border-color: #1f6feb; background: #0d1b2e; }
@@ -37,6 +36,16 @@ header p { color: #8b949e; margin: 4px 0 24px; }
 
 .msg { margin: 12px 0 0; }
 code { background: #0d1117; border: 1px solid #30363d; padding: 2px 7px; border-radius: 5px; font-size: .85em; }
+
+.form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.form label { display: flex; flex-direction: column; gap: 4px; color: #8b949e; font-size: .85rem; }
+.form input {
+  background: #0d1117; border: 1px solid #30363d; border-radius: 8px;
+  color: #e6edf3; padding: 9px 12px; font-size: .95rem;
+}
+.form input:focus { outline: 1px solid #1f6feb; }
+ol { padding-left: 20px; line-height: 1.6; }
+.ok { color: #3fb950; }
 
 .formats { display: flex; flex-wrap: wrap; gap: 10px; }
 .format {

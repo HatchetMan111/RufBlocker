@@ -20,12 +20,18 @@ https://raw.githubusercontent.com/hvoigt/telefon-spam/master/FRITZ.Box_Telefonbu
 #
 # ===== PhoneBlock: DIE gepflegte deutsche Community-Liste (empfohlen!) =====
 # phoneblock.net ist die aktiv gepflegte deutsche Spam-Liste (11.000+ Nummern,
-# täglich aktualisiert, Gratis-Konto nötig). Die FRITZ!Box abonniert sie direkt,
-# ganz ohne RufBlocker:
-#   Telefonie → Anrufe → Rufsperrlisten → Neue Liste → "Datei abonnieren"
-#   → persönliche URL aus https://phoneblock.net/phoneblock (nach Anmeldung)
-# Wer RufBlocker als Aggregator nutzt, kann die persönliche PhoneBlock-URL
-# (Telefonbuch-XML) zusätzlich hier eintragen - Format wird automatisch erkannt.
+# täglich aktualisiert). Zwei Wege, die persönliche Liste zu nutzen:
+#
+# 1) IN RUF BLOCKER (empfohlen, vollautomatisch in alle Ausgaben/Boxen):
+#    Einfach in der Web-UI die Karte "PhoneBlock verbinden" ausfüllen
+#    (E-Mail + Passwort deines Gratis-Kontos, oder Token aus dem Konto).
+#    RufBlocker lädt die Liste bei jedem Sync automatisch mit und schreibt
+#    sie nach /etc/rufblocker/phoneblock.json (nur root lesbar).
+#    Konto erstellen: https://phoneblock.net/phoneblock -> "Registrieren"
+#
+# 2) DIREKT IN DER FRITZ!BOX (ohne RufBlocker): Telefonie → Anrufe →
+#    Rufsperrlisten → Neue Liste → "Datei abonnieren" → persönliche URL
+#    aus dem PhoneBlock-Konto.
 #
 # Eigene Quellen: einfach weitere Listen-URLs ergänzen (eine pro Zeile).
 # Nach Änderungen: Web-UI → "Jetzt synchronisieren" oder

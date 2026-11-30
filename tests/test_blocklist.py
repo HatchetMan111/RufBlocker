@@ -97,19 +97,19 @@ def test_text_tel_prefix():
 
 
 def test_parse_dispatch_xml(monkeypatch):
-    monkeypatch.setattr(bl, "_fetch_content", lambda url: FRITZ_XML)
+    monkeypatch.setattr(bl, "_fetch_content", lambda url, auth=None: FRITZ_XML)
     assert len(bl._parse_numbers("https://example.com/list.xml")) == 2
 
 
 def test_parse_dispatch_vcard(monkeypatch):
-    monkeypatch.setattr(bl, "_fetch_content", lambda url: VCF)
+    monkeypatch.setattr(bl, "_fetch_content", lambda url, auth=None: VCF)
     assert len(bl._parse_numbers("https://example.com/list.vcf")) == 2
 
 
 def test_fetch_numbers_retry(monkeypatch):
     calls = []
 
-    def flaky(url):
+    def flaky(url, auth=None):
         calls.append(url)
         if len(calls) == 1:
             raise IOError("flaky DNS")
@@ -122,7 +122,7 @@ def test_fetch_numbers_retry(monkeypatch):
 
 
 def test_fetch_numbers_gibt_auf(monkeypatch):
-    def always_fail(url):
+    def always_fail(url, auth=None):
         raise IOError("tot")
 
     monkeypatch.setattr(bl, "_parse_numbers", always_fail)
@@ -186,3 +186,77 @@ def test_top_numbers_kaputte_counts(tmp_path, monkeypatch):
     counts.write_text("kein json")
     monkeypatch.setattr(bl, "COUNTS_FILE", counts)
     assert bl.top_numbers(min_sources=2) == []
+
+
+# ---------- PhoneBlock ----------
+
+PB_JSON = '{"numbers": [{"phone": "+4915112345678", "votes": 5}, {"phone": "+4915198765432"}], "version": 42}'
+PB_XML = '<?xml version="1.0"?><blocklist><numbers><phone>+4915112345678</phone><phone>+4915198765432</phone></numbers></blocklist>'
+
+
+def test_phoneblock_json_parser():
+    assert list(bl._numbers_from_phoneblock(PB_JSON)) == ["+4915112345678", "+4915198765432"]
+
+
+def test_phoneblock_xml_parser():
+    assert list(bl._numbers_from_phoneblock(PB_XML)) == ["+4915112345678", "+4915198765432"]
+
+
+def test_phoneblock_erkennung():
+    assert bl._looks_like_phoneblock(PB_JSON)
+    assert bl._looks_like_phoneblock(PB_XML)
+    assert not bl._looks_like_phoneblock("015112345678\n")
+
+
+def test_phoneblock_parse_dispatch(monkeypatch):
+    monkeypatch.setattr(bl, "_fetch_content", lambda url, auth=None: PB_JSON)
+    assert len(bl._parse_numbers("https://phoneblock.net/api/blocklist")) == 2
+
+
+def test_phoneblock_auth_header(monkeypatch):
+    seen = {}
+
+    def fake_fetch(url, auth=None):
+        seen["auth"] = auth
+        return PB_JSON
+
+    monkeypatch.setattr(bl, "_fetch_content", fake_fetch)
+    bl._fetch_numbers("https://x", auth="a@b.de:pw")
+    assert seen["auth"] == "a@b.de:pw"
+
+
+def test_phoneblock_config_token(tmp_path, monkeypatch):
+    cfg = tmp_path / "phoneblock.json"
+    cfg.write_text('{"token": "abc123"}')
+    monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
+    pb = bl.load_phoneblock()
+    assert pb["url"].endswith("token=abc123")
+    assert bl.phoneblock_auth(pb) is None
+
+
+def test_phoneblock_config_basic(tmp_path, monkeypatch):
+    cfg = tmp_path / "phoneblock.json"
+    cfg.write_text('{"email": "a@b.de", "password": "pw"}')
+    monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
+    pb = bl.load_phoneblock()
+    assert pb["url"] == "https://phoneblock.net/api/blocklist?format=json"
+    assert bl.phoneblock_auth(pb) == "a@b.de:pw"
+
+
+def test_phoneblock_config_unvollstaendig(tmp_path, monkeypatch):
+    cfg = tmp_path / "phoneblock.json"
+    cfg.write_text('{"email": "a@b.de"}')
+    monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
+    assert bl.load_phoneblock() is None
+
+
+def test_phoneblock_config_kaputt(tmp_path, monkeypatch):
+    cfg = tmp_path / "phoneblock.json"
+    cfg.write_text("kein json")
+    monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
+    assert bl.load_phoneblock() is None
+
+
+def test_phoneblock_ohne_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", tmp_path / "fehlt.json")
+    assert bl.load_phoneblock() is None

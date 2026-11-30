@@ -8,6 +8,7 @@ Nummern (E.164-artig), dedupliziert und schreibt:
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -61,10 +62,14 @@ def normalize_number(raw: str) -> str | None:
     return num
 
 
-def _fetch_content(url: str) -> str:
+def _fetch_content(url: str, auth: str | None = None) -> str:
     log.info("Lade Quelle: %s", url)
-    req = Request(url, headers={"User-Agent": "RufBlocker/1.0"})
-    with urlopen(req, timeout=30) as resp:
+    headers = {"User-Agent": "RufBlocker/1.0"}
+    if auth:
+        headers["Authorization"] = "Basic " + base64.b64encode(
+            auth.encode("utf-8")).decode("ascii")
+    req = Request(url, headers=headers)
+    with urlopen(req, timeout=60) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 
@@ -75,6 +80,33 @@ def _looks_like_xml(text: str) -> bool:
 
 def _looks_like_vcard(text: str) -> bool:
     return "begin:vcard" in text.lstrip()[:2048].lower()
+
+
+def _looks_like_phoneblock(text: str) -> bool:
+    """PhoneBlock-API-Antwort: JSON {"numbers": [...]} oder XML <blocklist>."""
+    head = text.lstrip()[:2048].lower()
+    if head.startswith("<blocklist") or "<numbers" in head:
+        return True
+    return '"numbers"' in head and '"phone"' in head
+
+
+def _numbers_from_phoneblock(text: str) -> Iterable[str]:
+    """PhoneBlock-Blocklist (JSON oder XML): Nummern aus 'numbers'."""
+    head = text.lstrip()
+    if head.startswith("{"):
+        data = json.loads(text)
+        for entry in data.get("numbers", []):
+            if isinstance(entry, dict) and entry.get("phone"):
+                yield str(entry["phone"])
+            elif isinstance(entry, str):
+                yield entry
+        return
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(text)
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] in ("number", "phone") and el.text:
+            yield el.text.strip()
 
 
 def _numbers_from_xml(text: str) -> Iterable[str]:
@@ -117,8 +149,10 @@ def _numbers_from_text(text: str) -> Iterable[str]:
         yield line
 
 
-def _parse_numbers(url: str) -> list[str]:
-    text = _fetch_content(url)
+def _parse_numbers(url: str, auth: str | None = None) -> list[str]:
+    text = _fetch_content(url, auth=auth)
+    if _looks_like_phoneblock(text):
+        return list(_numbers_from_phoneblock(text))
     if _looks_like_xml(text):
         return list(_numbers_from_xml(text))
     if _looks_like_vcard(text):
@@ -126,13 +160,13 @@ def _parse_numbers(url: str) -> list[str]:
     return list(_numbers_from_text(text))
 
 
-def _fetch_numbers(url: str) -> list[str]:
+def _fetch_numbers(url: str, auth: str | None = None) -> list[str]:
     """Quelle laden, Format automatisch erkennen, mit 1 Wiederholung
     (flaky DNS/Netz in Heimnetzen)."""
     last_exc: Exception | None = None
     for attempt in (1, 2):
         try:
-            return _parse_numbers(url)
+            return _parse_numbers(url, auth=auth)
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
             log.warning("Quelle Versuch %d fehlgeschlagen: %s (%s)", attempt, url, exc)
@@ -140,6 +174,39 @@ def _fetch_numbers(url: str) -> list[str]:
                 time.sleep(3)
     assert last_exc is not None
     raise last_exc
+
+
+PHONE_BLOCK_CONFIG = Path("/etc/rufblocker/phoneblock.json")
+
+
+def load_phoneblock() -> dict | None:
+    """PhoneBlock-Zugang aus /etc/rufblocker/phoneblock.json, sonst None.
+    Format: {"email": "...", "password": "...", "token": "..."} -
+    token (falls vorhanden) hat Vorrang vor email/password."""
+    if not PHONE_BLOCK_CONFIG.exists():
+        return None
+    try:
+        cfg = json.loads(PHONE_BLOCK_CONFIG.read_text())
+    except Exception:  # noqa: BLE001
+        log.exception("phoneblock.json ist ungueltig")
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    if cfg.get("token"):
+        cfg["url"] = ("https://phoneblock.net/api/blocklist?format=json"
+                      f"&token={cfg['token']}")
+        return cfg
+    if cfg.get("email") and cfg.get("password"):
+        cfg["url"] = "https://phoneblock.net/api/blocklist?format=json"
+        return cfg
+    return None
+
+
+def phoneblock_auth(cfg: dict) -> str | None:
+    """Basic-Auth-String fuer den PhoneBlock-Import (leer bei Token-Modus)."""
+    if cfg.get("token"):
+        return None
+    return f"{cfg['email']}:{cfg['password']}"
 
 
 def load_config_sources() -> list[str]:
@@ -176,6 +243,25 @@ def sync() -> dict:
         except Exception as exc:  # noqa: BLE001 - einzelne Quelle darf scheitern
             log.exception("Quelle fehlgeschlagen: %s", url)
             errors.append({"source": url, "error": str(exc), "type": type(exc).__name__})
+
+    # PhoneBlock (gepflegte deutsche Community-Liste) - nur wenn Zugang
+    # in /etc/rufblocker/phoneblock.json hinterlegt ist. Die persönliche
+    # Liste des Kontos wird per Basic Auth (oder ?token=) geladen.
+    pb = load_phoneblock()
+    pb_info = None
+    if pb:
+        try:
+            count = 0
+            for line in _fetch_numbers(pb["url"], auth=phoneblock_auth(pb)):
+                num = normalize_number(line)
+                if num:
+                    numbers[num] = numbers.get(num, 0) + 1
+                    count += 1
+            log.info("  -> %d Nummern aus PhoneBlock", count)
+            pb_info = {"ok": True, "count": count}
+        except Exception as exc:  # noqa: BLE001
+            log.exception("PhoneBlock-Quelle fehlgeschlagen")
+            pb_info = {"ok": False, "error": str(exc), "type": type(exc).__name__}
 
     # Schutz: Wenn alle Quellen fehlschlagen (0 Nummern), die bestehende
     # Liste NICHT leeren, sondern behalten und im Meta vermerken.
@@ -215,6 +301,7 @@ def sync() -> dict:
         "errors": errors,
         "ok": len(errors) == 0,
         "kept_old_list": kept_old,
+        "phoneblock": pb_info,
         "hint": hint,
     }
     META_FILE.write_text(json.dumps(meta, indent=2))

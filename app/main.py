@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import platform
@@ -70,7 +71,53 @@ async def status() -> dict:
     meta["port"] = HTTP_PORT
     meta["boxes_configured"] = len(tr064.load_boxes())
     meta["host"] = platform.node()
+    pb = blocklist.load_phoneblock()
+    meta["phoneblock_configured"] = pb is not None
+    if pb is None:
+        meta["phoneblock_hint"] = ("PhoneBlock (gepflegte deutsche Liste) ist noch nicht "
+                                   "verbunden: https://phoneblock.net → Gratis-Konto → "
+                                   "Zugang unten eintragen.")
     return meta
+
+
+@app.post("/api/phoneblock")
+async def phoneblock_save(payload: dict) -> JSONResponse:
+    """PhoneBlock-Zugang speichern (aus der UI).
+    Felder: email+password (Basic Auth) oder token (aus Konto/Link).
+    Leere Werte loeschen die Konfiguration."""
+    import os
+    cfg: dict = {}
+    email = (payload.get("email") or "").strip()
+    password = payload.get("password") or ""
+    token = (payload.get("token") or "").strip()
+    if token:
+        cfg["token"] = token
+    elif email and password:
+        cfg["email"] = email
+        cfg["password"] = password
+    path = blocklist.PHONE_BLOCK_CONFIG
+    try:
+        if cfg:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(cfg, indent=2))
+            os.replace(tmp, path)
+            os.chmod(path, 0o600)
+        elif path.exists():
+            path.unlink()
+    except Exception as exc:  # noqa: BLE001
+        log.exception("PhoneBlock-Konfiguration konnte nicht gespeichert werden")
+        return JSONResponse({"ok": False, "error": f"{type(exc).__name__}: {exc}"},
+                            status_code=500)
+    # Sofort synchronisieren, damit die Nummern direkt da sind
+    try:
+        meta = await _sync_and_push()
+        return JSONResponse({"ok": True, "numbers": meta.get("numbers"),
+                             "phoneblock": meta.get("phoneblock")})
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Sync nach PhoneBlock-Speicherung fehlgeschlagen")
+        return JSONResponse({"ok": True, "saved": True,
+                             "error": f"Sync: {type(exc).__name__}: {exc}"})
 
 
 @app.post("/api/refresh")

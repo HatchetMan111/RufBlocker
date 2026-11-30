@@ -24,6 +24,9 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [base, setBase] = useState('')
+  const [pbEmail, setPbEmail] = useState('')
+  const [pbPassword, setPbPassword] = useState('')
+  const [pbToken, setPbToken] = useState('')
 
   useEffect(() => { setBase(window.location.origin) }, [])
 
@@ -53,6 +56,45 @@ export default function App() {
       setMsg(`✅ Sync OK: ${data.numbers} Nummern`)
     } catch (e) {
       setMsg(`❌ Refresh fehlgeschlagen: ${e.message}`)
+    } finally { setBusy(false) }
+  }
+
+  const savePhoneblock = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await fetch('/api/phoneblock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: pbEmail, password: pbPassword, token: pbToken }),
+      })
+      const data = await r.json()
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+      if (data.error) throw new Error(data.error)
+      setPbPassword(''); setPbToken('')
+      const pbTxt = data.phoneblock?.ok
+        ? `PhoneBlock: ${data.phoneblock.count} Nummern importiert`
+        : `PhoneBlock: ${data.phoneblock?.error || 'unbekannter Fehler'}`
+      setMsg(`✅ Gespeichert + synchronisiert: ${data.numbers} Nummern gesamt. ${pbTxt}`)
+      load()
+    } catch (e) {
+      setMsg(`❌ PhoneBlock: ${e.message}`)
+    } finally { setBusy(false) }
+  }
+
+  const removePhoneblock = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await fetch('/api/phoneblock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: '', password: '', token: '' }),
+      })
+      const data = await r.json()
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
+      setMsg('✅ PhoneBlock-Zugang entfernt.')
+      load()
+    } catch (e) {
+      setMsg(`❌ ${e.message}`)
     } finally { setBusy(false) }
   }
 
@@ -117,6 +159,56 @@ export default function App() {
           {busy ? '⏳ Sync läuft …' : '🔄 Jetzt synchronisieren'}
         </button>
         {msg && <p className="msg">{msg}</p>}
+      </section>
+
+      <section className="card">
+        <h3>📇 PhoneBlock verbinden (empfohlen!)</h3>
+        <p className="dim">
+          PhoneBlock ist die <strong>gepflegte deutsche Community-Liste</strong> (täglich aktualisiert).
+          RufBlocker importiert deine persönlichen Blocklisten-Einträge automatisch bei jedem Sync –
+          die Nummern landen in <strong>allen</strong> Ausgaben (XML, TXT, vCard, TR-064-Push).
+        </p>
+        {status.phoneblock_configured ? (
+          <>
+            <p className="ok">✅ Verbunden{status.phoneblock?.ok
+              ? ` – letzter Import: ${status.phoneblock.count} Nummern`
+              : status.phoneblock?.error ? ` – letzter Fehler: ${status.phoneblock.error}` : ''}</p>
+            <button className="btn small ghost" onClick={removePhoneblock} disabled={busy}>
+              Verbindung trennen
+            </button>
+          </>
+        ) : (
+          <>
+            <ol className="dim">
+              <li>Kostenloses Konto erstellen: <a href="https://phoneblock.net/phoneblock" target="_blank" rel="noreferrer">phoneblock.net</a> → „Registrieren“</li>
+              <li>E-Mail bestätigen, dann in der App/Weboberfläche Spam-Nummern melden (optional, aber nötig für die Community-Liste)</li>
+              <li>Zugangsdaten hier eintragen – RufBlocker erledigt den Rest automatisch</li>
+            </ol>
+            <div className="form">
+              <label>E-Mail
+                <input type="email" value={pbEmail} onChange={(e) => setPbEmail(e.target.value)}
+                       placeholder="du@beispiel.de" autoComplete="username" />
+              </label>
+              <label>Passwort
+                <input type="password" value={pbPassword} onChange={(e) => setPbPassword(e.target.value)}
+                       placeholder="PhoneBlock-Passwort" autoComplete="current-password" />
+              </label>
+              <p className="dim">Alternative: Statt E-Mail/Passwort kannst du einen <strong>Token</strong> eintragen
+                (aus deinem PhoneBlock-Konto bzw. dem persönlichen Link, sofern du einen hast):</p>
+              <label>Token (optional)
+                <input type="text" value={pbToken} onChange={(e) => setPbToken(e.target.value)}
+                       placeholder="nur falls vorhanden" />
+              </label>
+              <button className="btn primary" onClick={savePhoneblock} disabled={busy}>
+                {busy ? '⏳ Speichere …' : '💾 Verbinden & synchronisieren'}
+              </button>
+              <p className="dim">Die Zugangsdaten werden nur im Container gespeichert
+                (<code>/etc/rufblocker/phoneblock.json</code>, nur root lesbar) und
+                verschlüsselt übertragen – nirgends sonst.</p>
+            </div>
+          </>
+        )}
+        {status.phoneblock_hint && <p className="dim">{status.phoneblock_hint}</p>}
       </section>
 
       <section className="card">
