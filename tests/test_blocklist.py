@@ -81,8 +81,9 @@ def test_vcard_parser():
 
 
 def test_text_eine_nummer_pro_zeile():
+    # Kommentare und Leerzeilen werden uebersprungen
     assert list(bl._numbers_from_text("# head\n015112345678\n\n+4915112345678\n")) == [
-        "# head", "015112345678", "", "+4915112345678",
+        "015112345678", "+4915112345678",
     ]
 
 
@@ -94,6 +95,30 @@ def test_text_csv_zellen():
 
 def test_text_tel_prefix():
     assert list(bl._numbers_from_text("tel:+4915112345678")) == ["+4915112345678"]
+
+
+def test_text_inline_kommentar():
+    # Einzelne Nummer mit Inline-Kommentar: Token bleibt (Kommentar wird spaeter
+    # von normalize_number verworfen, da es kein NUM_RE-Match ist)
+    assert list(bl._numbers_from_text("+359 88 320 6437 - Vivacom Spam")) == ["+359 88 320 6437 - Vivacom Spam"]
+    # CSV-Zeile mit Kommentar-Feld: nur das Nummernfeld wird ausgegeben
+    assert list(bl._numbers_from_text("Spam;+4915112345678;Vivacom")) == ["+4915112345678"]
+
+
+def test_text_csv_fremd_datum_kein_muell():
+    # Fremd-CSV (z.B. FTC): Datums-/Zaehlspalten duerfen keine Nummern werden
+    row = "3692166437,1503,1345,89.5,2025-08-01,2026-08-31,40,Reducing your debt"
+    hits = [h for h in bl._numbers_from_text(row)]
+    assert "3692166437" in hits
+    assert "1503" not in hits and "20250801" not in hits and "20260831" not in hits
+
+
+def test_plausible_number():
+    assert bl._plausible_number("+4915112345678")
+    assert not bl._plausible_number("1503")        # zu kurz
+    assert not bl._plausible_number("20250801")    # Datum
+    assert not bl._plausible_number("2026")        # Jahreszahl
+    assert not bl._plausible_number("89.5")        # keine Nummer
 
 
 def test_parse_dispatch_xml(monkeypatch):

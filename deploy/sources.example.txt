@@ -4,19 +4,27 @@
 # Verstandene Formate (automatisch erkannt): Textliste (eine Nummer pro Zeile),
 # CSV (Name;Nummer), FRITZ!Box-Telefonbuch-XML, vCard (.vcf).
 #
-# ===== Voreingestellte bekannte Quellen (jede URL live verifiziert, 2026-11-29) =====
+# ===== Voreingestellte bekannte Quellen (jede URL live verifiziert, 2026-11-30) =====
 #
 # CallShield (github.com/SysAdminDoc/CallShield, MIT): ~51.500 Nummern,
 # wöchentlich aktualisiert aus US FCC/FTC-Beschwerden + Community-Reports.
 # International, US-lastig, enthält auch deutsche (+49-)Einträge.
 https://raw.githubusercontent.com/SysAdminDoc/CallShield/master/data/spam_numbers.txt
 #
-# Deutsche Basis-Listen (statisch - nicht mehr gepflegt, aber als Grundabdeckung
-# brauchbar, je ~370 Nummern):
+# Deutsche Basis-Listen (statisch - nicht mehr gepflegt, als Grundabdeckung brauchbar):
 # - dontobi/SpamCalllist (archiviert 2024, MIT)
 https://raw.githubusercontent.com/dontobi/SpamCalllist/main/export/fritzbox_export.xml
 # - hvoigt/telefon-spam (Stand 2020)
 https://raw.githubusercontent.com/hvoigt/telefon-spam/master/FRITZ.Box_Telefonbuch_Rufsperren.xml
+#
+# FTC-Beschwerden (usacallerlookup/ftc-robocall-dataset, gov-Lizenz, Stand 2026-09):
+# ~5.000 meistbeschwerte US-Nummern als CSV - der Parser zieht nur echte Nummern.
+https://raw.githubusercontent.com/usacallerlookup/ftc-robocall-dataset/main/data/ftc-complaints-top-5000.csv
+#
+# Bulgarien (thebalkanfella/openblockbg, Community-gepflegt, TXT):
+https://raw.githubusercontent.com/thebalkanfella/openblockbg/main/spam_numbers.txt
+#
+# Gesamt: ~57.300 deduplizierte Nummern (live getestet).
 #
 # ===== PhoneBlock: DIE gepflegte deutsche Community-Liste (empfohlen!) =====
 # phoneblock.net ist die aktiv gepflegte deutsche Spam-Liste (11.000+ Nummern,

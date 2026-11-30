@@ -45,15 +45,17 @@ In der Web-UI auf **„🔄 Jetzt synchronisieren"** klicken – fertig. Danach 
 
 ### Eingebaute Quellen (vorausgefüllt)
 
-RufBlocker funktioniert **ohne jede Konfiguration** – es kommen drei live verifizierte Quellen mit (jede URL geprüft, Stand 2026-11-29):
+RufBlocker funktioniert **ohne jede Konfiguration** – es kommen fünf live verifizierte Quellen mit (jede URL geprüft, Stand 2026-11-30):
 
 | Quelle | Umfang | Pflege | Format |
 |---|---|---|---|
 | [CallShield](https://github.com/SysAdminDoc/CallShield) – `data/spam_numbers.txt` | ~51.500 | ✅ wöchentlich (US FCC/FTC + Community, MIT) | TXT (E.164) |
+| [FTC-Beschwerden](https://github.com/usacallerlookup/ftc-robocall-dataset) – `ftc-complaints-top-5000.csv` | ~5.000 | ✅ Stand 2026-09 (US-Regierungsdaten) | CSV |
 | [SpamCalllist](https://github.com/dontobi/SpamCalllist) (archiviert) | ~370 | ⚠️ Stand 2024, MIT | FRITZ!Box-XML |
 | [telefon-spam](https://github.com/hvoigt/telefon-spam) | ~370 | ⚠️ Stand 2020 | FRITZ!Box-XML |
+| [OpenBlockBG](https://github.com/thebalkanfella/openblockbg) | ~30 | ✅ gepflegt (Bulgarien, Community) | TXT |
 
-Die Engine erkennt die Formate automatisch – **Textliste** (eine Nummer pro Zeile), **CSV** („Name;Nummer", der eigene `/blocklist.csv`-Export ist so direkt reimportierbar), **FRITZ!Box-Telefonbuch-XML** und **vCard** – und dedupliziert über alle Quellen: aktuell **~52.000 einzigartige Nummern**.
+Die Engine erkennt die Formate automatisch – **Textliste** (eine Nummer pro Zeile), **CSV** („Name;Nummer" bzw. Fremd-CSVs wie das FTC-Format; Datums-/Zählspalten werden nicht als Nummern erkannt), **FRITZ!Box-Telefonbuch-XML** und **vCard** – und dedupliziert über alle Quellen: aktuell **~57.300 einzigartige Nummern**.
 
 **PhoneBlock** ([phoneblock.net](https://phoneblock.net), 11.000+ Nummern, täglich gepflegt) ist die beste deutsche Quelle – und **jetzt direkt in RufBlocker integrierbar**:
 

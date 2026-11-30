@@ -36,6 +36,11 @@ DEFAULT_SOURCES: list[str] = [
     # gepflegt, aber als Grundabdeckung brauchbar):
     "https://raw.githubusercontent.com/dontobi/SpamCalllist/main/export/fritzbox_export.xml",
     "https://raw.githubusercontent.com/hvoigt/telefon-spam/master/FRITZ.Box_Telefonbuch_Rufsperren.xml",
+    # FTC-Beschwerden (US, gov-Lizenz, ~5.000 Top-Nummern, Stand 2026-09):
+    # CSV mit Spalten - der Parser zieht nur echte Nummern (keine Datums-/Zaehlspalten)
+    "https://raw.githubusercontent.com/usacallerlookup/ftc-robocall-dataset/main/data/ftc-complaints-top-5000.csv",
+    # Bulgarien (Community, gepflegt, TXT mit Inline-Kommentaren):
+    "https://raw.githubusercontent.com/thebalkanfella/openblockbg/main/spam_numbers.txt",
 ]
 
 # Nummern-Pattern: Ziffern, +, -, Leerzeichen, Klammern
@@ -133,20 +138,44 @@ def _numbers_from_vcard(text: str) -> Iterable[str]:
 
 
 def _numbers_from_text(text: str) -> Iterable[str]:
-    """Textliste: eine Nummer pro Zeile; CSV-Zeilen (z.B. Name;Nummer) werden
-    feldweise getestet - der eigene /blocklist.csv-Export ist so direkt
-    reimportierbar."""
+    """Textliste: eine Nummer pro Zeile; Zeilen mit Inline-Kommentar
+    ("+49123 # Spam") werden auf das erste Token reduziert.
+
+    CSV/Profil-Dateien (Name;Nummer, phone,complaints,...): nur Felder
+    ausgeben, die wie eine echte Rufnummer aussehen - plausible Laenge
+    (7..15 Ziffern), keine Jahreszahlen (19xx/20xx) und kein reines
+    Datum (8 Ziffern ab 19/20). Eigene /blocklist.csv-Exporte bleiben
+    so direkt reimportierbar, Fremd-CSVs erzeugen keinen Muell."""
     for line in text.splitlines():
         line = line.strip()
         if line.lower().startswith("tel:"):
             line = line[4:].strip()
+        if not line or line.startswith("#"):
+            continue
+        # Inline-Kommentar entfernen (z.B. "+359 88 320 6437 - Vivacom Spam")
+        line = line.split("#", 1)[0].strip()
         if ";" in line or "," in line:
             sep = ";" if ";" in line else ","
-            hits = [c.strip() for c in line.split(sep) if NUM_RE.match(c.strip())]
+            hits = [c.strip() for c in line.split(sep) if _plausible_number(c)]
             if hits:
                 yield from hits
                 continue
         yield line
+
+
+def _plausible_number(raw: str) -> bool:
+    """Grobpruefung, ob ein Feld eine Rufnummer sein koennte (kein Datum,
+    keine Jahreszahl, keine Zaehlspalte)."""
+    if not NUM_RE.match(raw):
+        return False
+    digits = DIGITS_RE.sub("", raw).lstrip("+")
+    if not (7 <= len(digits) <= 15):
+        return False
+    if len(digits) == 8 and digits[:2] in ("19", "20"):  # Datum 19xx/20xx
+        return False
+    if digits.isdigit() and digits[:4] in ("1900", "1901", "2000", "2026"):  # Jahre
+        return False
+    return True
 
 
 def _parse_numbers(url: str, auth: str | None = None) -> list[str]:
@@ -180,7 +209,7 @@ PHONE_BLOCK_CONFIG = Path("/etc/rufblocker/phoneblock.json")
 # Achtung: Context-Path /phoneblock ist Pflicht (sonst 404/302).
 # Verifiziert 2026-11-30: /api/blocklist -> 302, /phoneblock/api/blocklist -> 401.
 PHONE_BLOCK_URL = "https://phoneblock.net/phoneblock/api/blocklist?format=json"
-APP_VERSION = "v1.4.3"
+APP_VERSION = "v1.4.4"
 
 
 def load_phoneblock() -> dict | None:
