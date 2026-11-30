@@ -209,7 +209,7 @@ PHONE_BLOCK_CONFIG = Path("/etc/rufblocker/phoneblock.json")
 # Achtung: Context-Path /phoneblock ist Pflicht (sonst 404/302).
 # Verifiziert 2026-11-30: /api/blocklist -> 302, /phoneblock/api/blocklist -> 401.
 PHONE_BLOCK_URL = "https://phoneblock.net/phoneblock/api/blocklist?format=json"
-APP_VERSION = "v1.4.4"
+APP_VERSION = "v1.4.5"
 
 
 def load_phoneblock() -> dict | None:

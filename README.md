@@ -59,6 +59,8 @@ Die Engine erkennt die Formate automatisch – **Textliste** (eine Nummer pro Ze
 
 **PhoneBlock** ([phoneblock.net](https://phoneblock.net), 11.000+ Nummern, täglich gepflegt) ist die beste deutsche Quelle – und **jetzt direkt in RufBlocker integrierbar**:
 
+> **„Warum gibt es keine weiteren deutschen Listen?“** – Kurze Antwort: Es gibt keine. Weder frei noch kaufbar. Geprüft (2026-11-30): **tellows** verkauft mit „PRO ab 1 €/Monat“ nur Werbefreiheit, **keine Liste**; die tellows-API ist ein B2B-Partnerprogramm (Einzelabfrage pro Nummer, für Telefonanlagen/Apps). **Telekom** und **Bundesnetzagentur** veröffentlichen keine Nummernlisten (DSGVO). Auf GitHub existieren nur die bereits eingebauten (archivierten) deutschen Listen. Internationale Listen (CallShield, FTC, OpenBlockBG) enthalten deutsche +49-Nummern mit. **Fazit: PhoneBlock ist die einzige kuratierte, aktuelle deutsche Quelle** – und die ist hier angebunden.
+
 1. **Gratis-Konto** erstellen: [phoneblock.net](https://phoneblock.net) → „Registrieren“ → die **Willkommens-Mail** enthält Benutzername (UUID) und Passwort
 2. In der **Web-UI** die Karte **„📇 PhoneBlock verbinden“** öffnen und **Benutzername (UUID) + Passwort** eintragen (oder einen Token, falls du einen aus deinem Konto hast) → **„Verbinden & synchronisieren“**
 3. Fertig: RufBlocker lädt deine persönliche PhoneBlock-Liste **bei jedem Sync automatisch** mit (per Basic Auth bzw. Token, Zugang nur im Container unter `/etc/rufblocker/phoneblock.json`, nur root lesbar) und verteilt sie in **alle** Ausgaben (XML, TXT, vCard, CSV) und per TR-064 in alle Boxen.
