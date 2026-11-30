@@ -71,6 +71,7 @@ async def status() -> dict:
     meta["port"] = HTTP_PORT
     meta["boxes_configured"] = len(tr064.load_boxes())
     meta["host"] = platform.node()
+    meta["version"] = blocklist.APP_VERSION
     pb = blocklist.load_phoneblock()
     meta["phoneblock_configured"] = pb is not None
     if pb is None:
@@ -83,17 +84,18 @@ async def status() -> dict:
 @app.post("/api/phoneblock")
 async def phoneblock_save(payload: dict) -> JSONResponse:
     """PhoneBlock-Zugang speichern (aus der UI).
-    Felder: email+password (Basic Auth) oder token (aus Konto/Link).
+    Felder: username+password (Basic Auth) oder token (aus Konto/Link).
+    Das alte Feld 'email' wird fuer Bestands-Clients weiter angenommen.
     Leere Werte loeschen die Konfiguration."""
     import os
     cfg: dict = {}
-    email = (payload.get("email") or "").strip()
+    username = (payload.get("username") or payload.get("email") or "").strip()
     password = payload.get("password") or ""
     token = (payload.get("token") or "").strip()
     if token:
         cfg["token"] = token
-    elif email and password:
-        cfg["email"] = email
+    elif username and password:
+        cfg["username"] = username
         cfg["password"] = password
     path = blocklist.PHONE_BLOCK_CONFIG
     try:

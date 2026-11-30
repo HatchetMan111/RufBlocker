@@ -236,11 +236,22 @@ def test_phoneblock_config_token(tmp_path, monkeypatch):
 
 def test_phoneblock_config_basic(tmp_path, monkeypatch):
     cfg = tmp_path / "phoneblock.json"
-    cfg.write_text('{"email": "a@b.de", "password": "pw"}')
+    cfg.write_text('{"username": "uuid-1234", "password": "pw"}')
     monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
     pb = bl.load_phoneblock()
     assert pb["url"] == bl.PHONE_BLOCK_URL
-    assert bl.phoneblock_auth(pb) == "a@b.de:pw"
+    assert bl.phoneblock_auth(pb) == "uuid-1234:pw"
+
+
+def test_phoneblock_config_migration_email(tmp_path, monkeypatch):
+    # Bestands-Config mit altem Feld 'email' wird weiter gelesen
+    cfg = tmp_path / "phoneblock.json"
+    cfg.write_text('{"email": "uuid-alt", "password": "pw"}')
+    monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
+    pb = bl.load_phoneblock()
+    assert pb["username"] == "uuid-alt"
+    assert "email" not in pb
+    assert bl.phoneblock_auth(pb) == "uuid-alt:pw"
 
 
 def test_phoneblock_url_hat_context_path():
@@ -252,7 +263,7 @@ def test_phoneblock_url_hat_context_path():
 
 def test_phoneblock_config_unvollstaendig(tmp_path, monkeypatch):
     cfg = tmp_path / "phoneblock.json"
-    cfg.write_text('{"email": "a@b.de"}')
+    cfg.write_text('{"username": "uuid-1234"}')
     monkeypatch.setattr(bl, "PHONE_BLOCK_CONFIG", cfg)
     assert bl.load_phoneblock() is None
 

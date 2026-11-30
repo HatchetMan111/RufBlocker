@@ -24,7 +24,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const [base, setBase] = useState('')
-  const [pbEmail, setPbEmail] = useState('')
+  const [pbUsername, setPbUsername] = useState('')
   const [pbPassword, setPbPassword] = useState('')
   const [pbToken, setPbToken] = useState('')
 
@@ -65,7 +65,7 @@ export default function App() {
       const r = await fetch('/api/phoneblock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: pbEmail, password: pbPassword, token: pbToken }),
+        body: JSON.stringify({ username: pbUsername, password: pbPassword, token: pbToken }),
       })
       const data = await r.json()
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
@@ -170,9 +170,17 @@ export default function App() {
         </p>
         {status.phoneblock_configured ? (
           <>
-            <p className="ok">✅ Verbunden{status.phoneblock?.ok
-              ? ` – letzter Import: ${status.phoneblock.count} Nummern`
-              : status.phoneblock?.error ? ` – letzter Fehler: ${status.phoneblock.error}` : ''}</p>
+            {status.phoneblock?.ok ? (
+              <p className="ok">✅ Verbunden – letzter Import: {status.phoneblock.count} Nummern</p>
+            ) : (
+              <p className="err">⚠️ Verbunden, aber letzter Import fehlgeschlagen:<br />
+                <code>{status.phoneblock?.error || 'unbekannter Fehler'}</code></p>
+            )}
+            <p className="dim">
+              {status.phoneblock?.ok
+                ? 'Die Nummern werden bei jedem Sync automatisch aktualisiert.'
+                : 'Häufigste Ursachen: 404 = RufBlocker im CT ist veraltet (Installer erneut ausführen) · 401 = Benutzername/Passwort falsch.'}
+            </p>
             <button className="btn small ghost" onClick={removePhoneblock} disabled={busy}>
               Verbindung trennen
             </button>
@@ -185,9 +193,9 @@ export default function App() {
               <li>Optional in der PhoneBlock-App Spam-Nummern melden, damit die Community-Liste wächst</li>
             </ol>
             <div className="form">
-              <label>Benutzername (UUID aus der Mail) oder E-Mail
-                <input type="text" value={pbEmail} onChange={(e) => setPbEmail(e.target.value)}
-                       placeholder="daa3a2f4-…" autoComplete="username" />
+              <label>Benutzername (UUID aus der Willkommens-Mail)
+                <input type="text" value={pbUsername} onChange={(e) => setPbUsername(e.target.value)}
+                       placeholder="daa3a2f4-2066-4916-…" autoComplete="username" />
               </label>
               <label>Passwort
                 <input type="password" value={pbPassword} onChange={(e) => setPbPassword(e.target.value)}
@@ -285,6 +293,7 @@ export default function App() {
       <footer className="dim">
         <a href="/api/docs" target="_blank" rel="noreferrer">API-Dokumentation</a> ·
         RufBlocker läuft lokal – keine Cloud, keine externen Abhängigkeiten.
+        {status.version && <> · Version <code>{status.version}</code></>}
       </footer>
     </div>
   )

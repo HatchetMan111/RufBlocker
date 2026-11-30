@@ -180,13 +180,15 @@ PHONE_BLOCK_CONFIG = Path("/etc/rufblocker/phoneblock.json")
 # Achtung: Context-Path /phoneblock ist Pflicht (sonst 404/302).
 # Verifiziert 2026-11-30: /api/blocklist -> 302, /phoneblock/api/blocklist -> 401.
 PHONE_BLOCK_URL = "https://phoneblock.net/phoneblock/api/blocklist?format=json"
+APP_VERSION = "v1.4.3"
 
 
 def load_phoneblock() -> dict | None:
     """PhoneBlock-Zugang aus /etc/rufblocker/phoneblock.json, sonst None.
-    Format: {"email": "...", "password": "...", "token": "..."} -
-    Im Feld 'email' steht der PhoneBlock-Benutzername (laut Willkommensmail
-    eine UUID) oder die E-Mail-Adresse; token (falls vorhanden) hat Vorrang."""
+    Format: {"username": "...", "password": "...", "token": "..."} -
+    'username' ist der PhoneBlock-Benutzername (UUID aus der Willkommensmail).
+    Das alte Feld 'email' wird aus Bestands-Konfigurationen weiter gelesen.
+    token (falls vorhanden) hat Vorrang vor username/password."""
     if not PHONE_BLOCK_CONFIG.exists():
         return None
     try:
@@ -196,10 +198,13 @@ def load_phoneblock() -> dict | None:
         return None
     if not isinstance(cfg, dict):
         return None
+    # Migration: alte Configs mit 'email' weiterverwenden
+    if not cfg.get("username") and cfg.get("email"):
+        cfg["username"] = cfg.pop("email")
     if cfg.get("token"):
         cfg["url"] = f"{PHONE_BLOCK_URL}&token={cfg['token']}"
         return cfg
-    if cfg.get("email") and cfg.get("password"):
+    if cfg.get("username") and cfg.get("password"):
         cfg["url"] = PHONE_BLOCK_URL
         return cfg
     return None
@@ -209,7 +214,7 @@ def phoneblock_auth(cfg: dict) -> str | None:
     """Basic-Auth-String fuer den PhoneBlock-Import (leer bei Token-Modus)."""
     if cfg.get("token"):
         return None
-    return f"{cfg['email']}:{cfg['password']}"
+    return f"{cfg['username']}:{cfg['password']}"
 
 
 def load_config_sources() -> list[str]:
