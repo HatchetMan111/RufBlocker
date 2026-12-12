@@ -49,7 +49,10 @@ DIGITS_RE = re.compile(r"[^0-9+]")
 
 
 def normalize_number(raw: str) -> str | None:
-    """Normalisiert eine Nummer nach E.164-aehnlichem Format."""
+    """Normalisiert eine Nummer nach E.164-aehnlichem Format.
+
+    Wirft Muell weg: zu kurze Ziffernfolgen ("1234") und Datumsangaben
+    ("2024-01-01" -> 8 Ziffern ab 19/20) werden nicht als Nummern gewertet."""
     raw = raw.strip()
     if raw.lower().startswith("tel:"):
         raw = raw[4:].strip()
@@ -64,6 +67,12 @@ def normalize_number(raw: str) -> str | None:
         num = "+" + num[2:]
     elif num.startswith("0") and not num.startswith("00"):
         num = "+49" + num[1:]  # DE-Annahme, konfigurierbar via env
+    digits = num.lstrip("+")
+    # Rueckwaerts-Guards: keine Kurznummmern/Datumsaehnliche Eintraege
+    if not (6 <= len(digits) <= 15):
+        return None
+    if len(digits) == 8 and digits[:2] in ("19", "20"):
+        return None
     return num
 
 
@@ -209,7 +218,7 @@ PHONE_BLOCK_CONFIG = Path("/etc/rufblocker/phoneblock.json")
 # Achtung: Context-Path /phoneblock ist Pflicht (sonst 404/302).
 # Verifiziert 2026-11-30: /api/blocklist -> 302, /phoneblock/api/blocklist -> 401.
 PHONE_BLOCK_URL = "https://phoneblock.net/phoneblock/api/blocklist?format=json"
-APP_VERSION = "v1.4.5"
+APP_VERSION = "v1.4.6"
 
 
 def load_phoneblock() -> dict | None:
@@ -336,7 +345,9 @@ def sync() -> dict:
         "numbers": len(numbers),
         "sources": sources,
         "errors": errors,
-        "ok": len(errors) == 0,
+        # PhoneBlock-Fehler zaehlt fuer den Gesamtstatus mit (sonst zeigt
+        # die UI "OK", obwohl PhoneBlock rot ist)
+        "ok": len(errors) == 0 and (pb_info is None or pb_info.get("ok", True)),
         "kept_old_list": kept_old,
         "phoneblock": pb_info,
         "hint": hint,
@@ -367,7 +378,10 @@ def read_counts() -> dict[str, int]:
 
 def top_numbers(min_sources: int = 2, limit: int = 0) -> list[tuple[str, int]]:
     """Nummern, die von mindestens `min_sources` Quellen gemeldet wurden,
-    absteigend nach Haeufigkeit. `limit=0` = alle."""
+    absteigend nach Haeufigkeit. `limit=0` = alle. Negative Werte werden
+    auf das Minimum geklemmt (kein versehentliches Abschneiden)."""
+    min_sources = max(1, min_sources)
+    limit = max(0, limit)
     counts = read_counts()
     if not counts:
         return []

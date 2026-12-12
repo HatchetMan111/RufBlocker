@@ -69,12 +69,17 @@ export default function App() {
       })
       const data = await r.json()
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
-      if (data.error) throw new Error(data.error)
       setPbPassword(''); setPbToken('')
+      if (data.saved) {
+        // Gespeichert, aber der sofortige Sync danach ist fehlgeschlagen
+        setMsg(`⚠️ Gespeichert, aber Sync meldete: ${data.error || 'unbekannter Fehler'}`)
+        load()
+        return
+      }
       const pbTxt = data.phoneblock?.ok
         ? `PhoneBlock: ${data.phoneblock.count} Nummern importiert`
-        : `PhoneBlock: ${data.phoneblock?.error || 'unbekannter Fehler'}`
-      setMsg(`✅ Gespeichert + synchronisiert: ${data.numbers} Nummern gesamt. ${pbTxt}`)
+        : data.phoneblock?.error ? `PhoneBlock-Fehler: ${data.phoneblock.error}` : ''
+      setMsg(`✅ Gespeichert + synchronisiert: ${data.numbers} Nummern gesamt.${pbTxt ? ' ' + pbTxt : ''}`)
       load()
     } catch (e) {
       setMsg(`❌ PhoneBlock: ${e.message}`)
@@ -87,7 +92,7 @@ export default function App() {
       const r = await fetch('/api/phoneblock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: '', password: '', token: '' }),
+        body: JSON.stringify({ username: '', password: '', token: '' }),
       })
       const data = await r.json()
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`)
@@ -142,7 +147,7 @@ export default function App() {
         <section className="card hint">
           <h3>ℹ️ Hinweis zum Sync</h3>
           <p>{status.hint}</p>
-          <p className="dim">Quellen im Container: <code>pct exec {status.host || '&lt;CTID&gt;'} -- nano /etc/rufblocker/sources.txt</code></p>
+          <p className="dim">Quellen im Container: <code>pct exec &lt;CTID&gt; -- nano /etc/rufblocker/sources.txt</code></p>
         </section>
       )}
 
@@ -173,7 +178,7 @@ export default function App() {
             {status.phoneblock?.ok ? (
               <p className="ok">✅ Verbunden – letzter Import: {status.phoneblock.count} Nummern</p>
             ) : (
-              <p className="err">⚠️ Verbunden, aber letzter Import fehlgeschlagen:<br />
+              <p className="errtext">⚠️ Verbunden, aber letzter Import fehlgeschlagen:<br />
                 <code>{status.phoneblock?.error || 'unbekannter Fehler'}</code></p>
             )}
             <p className="dim">
@@ -201,7 +206,7 @@ export default function App() {
                 <input type="password" value={pbPassword} onChange={(e) => setPbPassword(e.target.value)}
                        placeholder="PhoneBlock-Passwort" autoComplete="current-password" />
               </label>
-              <p className="dim">Alternative: Statt E-Mail/Passwort kannst du einen <strong>Token</strong> eintragen
+              <p className="dim">Alternative: Statt Benutzername/Passwort kannst du einen <strong>Token</strong> eintragen
                 (aus deinem PhoneBlock-Konto bzw. dem persönlichen Link, sofern du einen hast):</p>
               <label>Token (optional)
                 <input type="text" value={pbToken} onChange={(e) => setPbToken(e.target.value)}

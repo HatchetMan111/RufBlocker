@@ -32,7 +32,8 @@ logging.basicConfig(
 log = logging.getLogger("rufblocker")
 
 STATIC_DIR = Path(__file__).parent / "static"
-SYNC_INTERVAL = int(os.environ.get("SYNC_INTERVAL", "21600"))
+# Mindestens 60 s - sonst wuerde ein SYNC_INTERVAL=0 die Quellen im Sekundentakt pollen
+SYNC_INTERVAL = max(60, int(os.environ.get("SYNC_INTERVAL", "21600")))
 HTTP_PORT = int(os.environ.get("PORT", "8181"))
 
 
@@ -87,7 +88,6 @@ async def phoneblock_save(payload: dict) -> JSONResponse:
     Felder: username+password (Basic Auth) oder token (aus Konto/Link).
     Das alte Feld 'email' wird fuer Bestands-Clients weiter angenommen.
     Leere Werte loeschen die Konfiguration."""
-    import os
     cfg: dict = {}
     username = (payload.get("username") or payload.get("email") or "").strip()
     password = payload.get("password") or ""

@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from blocklist import read_blocklist  # noqa: F401  (zentral in blocklist.py)
+from blocklist import read_blocklist, read_counts  # noqa: F401  (zentral in blocklist.py)
 
 log = logging.getLogger("rufblocker.tr064")
 
@@ -76,10 +76,22 @@ def _add_phonebook(box_ip: str, user: str, pw: str, name: str) -> int:
     return int(m.text)
 
 
+def _prioritize(numbers: list[str], counts: dict, max_entries: int) -> list[str]:
+    """Nummern, die mehrere Quellen melden, zuerst (die wahrscheinlichsten
+    Spam-Anrufer). Sonst wuerde die alphabetische Liste bei 500 Eintraegen
+    nur +1-Nummern enthalten und keine deutschen."""
+    if len(numbers) <= max_entries:
+        return list(numbers)
+    ordered = sorted(numbers, key=lambda n: (-(counts.get(n, 0)), n))
+    return ordered[:max_entries]
+
+
 def _phonebook_xml(numbers: list[str]) -> str:
+    import xml.sax.saxutils as sax
+
     entries = "".join(
-        f"<contact><category>0</category><person><realName>Spam {num}</realName></person>"
-        f'<telephony><number type="home" vanity="" prio="1">{num}</number></telephony>'
+        f"<contact><category>0</category><person><realName>Spam {sax.escape(num)}</realName></person>"
+        f'<telephony><number type="home" vanity="" prio="1">{sax.escape(num)}</number></telephony>'
         f"<services/><setup/><mod_time>0</mod_time><uniqueid>{i}</uniqueid></contact>"
         for i, num in enumerate(numbers)
     )
@@ -123,9 +135,10 @@ def push_to_box(box_ip: str, user: str, pw: str, numbers: list[str],
     result = {"box": box_ip, "pushed": 0, "mode": "data", "error": None, "reused": False}
     try:
         if len(numbers) > max_entries:
-            log.warning("Box %s: Liste auf %d Eintraege begrenzt (FRITZ!OS-Limit)",
+            log.warning("Box %s: Liste auf %d Eintraege begrenzt (FRITZ!OS-Limit) - "
+                        "bevorzugt werden Nummern aus mehreren Quellen",
                         box_ip, max_entries)
-            numbers = numbers[:max_entries]
+            numbers = _prioritize(numbers, read_counts(), max_entries)
 
         existing = set(_get_phonebook_list(box_ip, user, pw))
         ids = _load_ids()

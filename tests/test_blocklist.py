@@ -50,6 +50,27 @@ def test_normalize_kommentar_und_muell():
     assert bl.normalize_number("12") is None  # zu kurz
 
 
+def test_normalize_verwirft_muell():
+    # Zu kurze Ziffernfolgen und Datumsangaben duerfen keine Eintraege werden
+    assert bl.normalize_number("1234") is None
+    assert bl.normalize_number("555") is None
+    assert bl.normalize_number("2024-01-01") is None
+    assert bl.normalize_number("20240101") is None
+    # Echte Nummern bleiben
+    assert bl.normalize_number("+4915112345678") == "+4915112345678"
+    assert bl.normalize_number("015112345678") == "+4915112345678"
+    assert bl.normalize_number("+12025551234") == "+12025551234"
+
+
+def test_top_numbers_negative_parameter(tmp_path, monkeypatch):
+    counts = tmp_path / "counts.json"
+    counts.write_text('{"+4915111111111": 3, "+4915122222222": 2}')
+    monkeypatch.setattr(bl, "COUNTS_FILE", counts)
+    # Negative Werte werden geklemmt statt zu schneiden
+    assert len(bl.top_numbers(min_sources=-5, limit=-1)) == 2
+    assert len(bl.top_numbers(min_sources=0, limit=0)) == 2
+
+
 # ---------- Format-Erkennung ----------
 
 def test_looks_like_xml():
